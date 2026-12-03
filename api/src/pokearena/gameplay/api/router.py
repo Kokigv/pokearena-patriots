@@ -1,124 +1,174 @@
-"""Endpoints de Deck (US 125)."""
+"""Rutas HTTP de Partidas: Crear deck (US 125), Buscar partida (US 127), consultar y cancelar
+la búsqueda (US 128) e Iniciar partida (US 129)."""
 
-import json
 import uuid
-from collections.abc import Mapping
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field
-from sqlalchemy import text
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, Header
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 
-from pokearena.gameplay.domain.rules import RuleViolation, validate_deck
+from pokearena.gameplay.api import wiring
+from pokearena.gameplay.api.schemas import (
+    DeckIn,
+    DeckOut,
+    MatchOut,
+    SearchIn,
+    SearchOut,
+    SearchStatusOut,
+)
+from pokearena.gameplay.application.decks import (
+    CreateDeck,
+    CreateDeckCommand,
+    GetDeck,
+    ListDecks,
+)
+from pokearena.gameplay.application.matches import GetMatchView
+from pokearena.gameplay.application.matchmaking import (
+    AcceptBot,
+    CancelSearch,
+    GetSearchStatus,
+    StartSearch,
+)
+from pokearena.gameplay.domain.deck import DeckDraft
 from pokearena.identity.api.dependencies import current_principal
 from pokearena.identity.domain.principal import Principal
-from pokearena.shared.db import get_session
+from pokearena.shared.idempotency import IdempotencyStore, fingerprint
+from pokearena.shared.idempotent import require_key, run_idempotent
 
-router = APIRouter(prefix="/v1", tags=["Decks y partidas"])
-
-
-class DeckIn(BaseModel):
-    name: str = Field(min_length=1, max_length=60)
-    card_codes: list[str]
+decks_router = APIRouter(prefix="/v1", tags=["Decks"])
+matchmaking_router = APIRouter(prefix="/v1", tags=["Matchmaking"])
+matches_router = APIRouter(prefix="/v1", tags=["Partidas"])
 
 
-def _deck(row: Mapping[Any, Any]) -> dict:
-    return {"id": str(row["id"]), "name": row["name"], "card_codes": row["card_codes"]}
+# ---------------------------------------------------------------- Decks
 
 
-@router.post("/me/decks", status_code=201)
+@decks_router.post(
+    "/me/decks",
+    status_code=201,
+    response_model=DeckOut,
+    summary="Crear deck",
+    responses={401: {}, 409: {}, 422: {}},
+)
 def create_deck(
     payload: DeckIn,
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
     principal: Principal = Depends(current_principal),
-    session: Session = Depends(get_session),
-    idempotency_key: str | None = Header(None),
-) -> dict:
-    owner = principal.subject
-    name = payload.name.strip()
-    if not name:
-        raise HTTPException(422, "El nombre es obligatorio")
-    owned = set(
-        session.execute(
-            text("SELECT card_code FROM collection_cards WHERE player_id=:p"), {"p": owner}
-        ).scalars()
-    )
-    try:
-        validate_deck(payload.card_codes, owned)
-    except RuleViolation as exc:
-        raise HTTPException(422, str(exc)) from exc
-    params = {
-        "p": owner,
-        "n": name,
-        "k": idempotency_key,
-        "i": str(uuid.uuid4()),
-        "c": json.dumps(payload.card_codes),
-    }
-    inserted = (
-        session.execute(
-            text("""
-        INSERT INTO player_decks(id,player_id,name,card_codes,idempotency_key)
-        VALUES (:i,:p,:n,CAST(:c AS jsonb),:k)
-        ON CONFLICT DO NOTHING RETURNING *
-    """),
-            params,
-        )
-        .mappings()
-        .first()
-    )
-    if inserted:
-        session.commit()
-        return _deck(inserted)
-    existing = (
-        session.execute(
-            text("""
-        SELECT * FROM player_decks WHERE player_id=:p AND
-        ((CAST(:k AS text) IS NOT NULL AND idempotency_key=:k)
-          OR (CAST(:k AS text) IS NULL AND lower(name)=lower(:n)))
-    """),
-            params,
-        )
-        .mappings()
-        .first()
-    )
-    if (
-        existing
-        and existing["name"].lower() == name.lower()
-        and existing["card_codes"] == payload.card_codes
-    ):
-        return _deck(existing)
-    raise HTTPException(409, "Conflicto con el nombre o la clave de idempotencia")
+    use_case: CreateDeck = Depends(wiring.create_deck_uc),
+    store: IdempotencyStore = Depends(wiring.get_idempotency_store),
+) -> JSONResponse:
+    key = require_key(idempotency_key)
+    draft = DeckDraft.parse(payload.name, payload.card_codes)
+    fp = fingerprint(principal.subject, repr(draft))
+
+    def action() -> tuple[int, dict[str, Any], dict[str, str]]:
+        deck = use_case.execute(CreateDeckCommand(principal.subject, draft, key))
+        body = jsonable_encoder(DeckOut.of(deck))
+        return 201, body, {"Location": f"/v1/me/decks/{deck.id}"}
+
+    return run_idempotent(store, f"decks:{principal.subject}", key, fp, action)
 
 
-@router.get("/me/decks")
+@decks_router.get(
+    "/me/decks", response_model=list[DeckOut], summary="Mis decks", responses={401: {}}
+)
 def list_decks(
-    principal: Principal = Depends(current_principal), session: Session = Depends(get_session)
-) -> list[dict]:
-    rows = (
-        session.execute(
-            text("SELECT * FROM player_decks WHERE player_id=:p ORDER BY created_at,id"),
-            {"p": principal.subject},
-        )
-        .mappings()
-        .all()
-    )
-    return [_deck(r) for r in rows]
+    principal: Principal = Depends(current_principal),
+    use_case: ListDecks = Depends(wiring.list_decks_uc),
+) -> list[DeckOut]:
+    return [DeckOut.of(deck) for deck in use_case.execute(principal.subject)]
 
 
-@router.get("/me/decks/{deck_id}")
+@decks_router.get(
+    "/me/decks/{deck_id}",
+    response_model=DeckOut,
+    summary="Consultar un deck propio",
+    responses={401: {}, 404: {}},
+)
 def get_deck(
     deck_id: uuid.UUID,
     principal: Principal = Depends(current_principal),
-    session: Session = Depends(get_session),
-) -> dict:
-    row = (
-        session.execute(
-            text("SELECT * FROM player_decks WHERE id=:i AND player_id=:p"),
-            {"i": str(deck_id), "p": principal.subject},
-        )
-        .mappings()
-        .first()
-    )
-    if row is None:
-        raise HTTPException(404, "Deck no encontrado")
-    return _deck(row)
+    use_case: GetDeck = Depends(wiring.get_deck_uc),
+) -> DeckOut:
+    return DeckOut.of(use_case.execute(str(deck_id), principal.subject))
+
+
+# ---------------------------------------------------------------- Búsqueda de rival
+
+
+@matchmaking_router.post(
+    "/matches/search",
+    status_code=201,
+    response_model=SearchOut,
+    response_model_exclude_none=True,
+    summary="Buscar partida clasificatoria",
+    responses={401: {}, 404: {}, 409: {}, 422: {}},
+)
+def start_search(
+    payload: SearchIn,
+    principal: Principal = Depends(current_principal),
+    use_case: StartSearch = Depends(wiring.start_search_uc),
+) -> SearchOut:
+    return SearchOut.of(use_case.execute(principal.subject, str(payload.deck_id)))
+
+
+@matchmaking_router.get(
+    "/matches/search/{search_id}",
+    response_model=SearchStatusOut,
+    summary="Consultar el estado de una búsqueda propia",
+    responses={401: {}, 404: {}, 422: {}},
+)
+def search_status(
+    search_id: uuid.UUID,
+    principal: Principal = Depends(current_principal),
+    use_case: GetSearchStatus = Depends(wiring.search_status_uc),
+) -> SearchStatusOut:
+    return SearchStatusOut.of(use_case.execute(str(search_id), principal.subject))
+
+
+@matchmaking_router.post(
+    "/matches/search/{search_id}/cancel",
+    response_model=SearchOut,
+    response_model_exclude_none=True,
+    summary="Cancelar una búsqueda propia",
+    responses={401: {}, 404: {}, 409: {}, 422: {}},
+)
+def cancel_search(
+    search_id: uuid.UUID,
+    principal: Principal = Depends(current_principal),
+    use_case: CancelSearch = Depends(wiring.cancel_search_uc),
+) -> SearchOut:
+    return SearchOut.of(use_case.execute(str(search_id), principal.subject))
+
+
+@matchmaking_router.post(
+    "/matches/search/{search_id}/bot",
+    response_model=SearchOut,
+    response_model_exclude_none=True,
+    summary="Jugar contra el bot después de 60 segundos",
+    responses={401: {}, 404: {}, 409: {}},
+)
+def accept_bot(
+    search_id: uuid.UUID,
+    principal: Principal = Depends(current_principal),
+    use_case: AcceptBot = Depends(wiring.accept_bot_uc),
+) -> SearchOut:
+    return SearchOut.of(use_case.execute(str(search_id), principal.subject))
+
+
+# ---------------------------------------------------------------- Partidas
+
+
+@matches_router.get(
+    "/matches/{match_id}",
+    response_model=MatchOut,
+    summary="Estado de la partida visible para el jugador",
+    responses={401: {}, 404: {}},
+)
+def read_match(
+    match_id: uuid.UUID,
+    principal: Principal = Depends(current_principal),
+    use_case: GetMatchView = Depends(wiring.match_view_uc),
+) -> MatchOut:
+    return MatchOut.of(use_case.execute(str(match_id), principal.subject))

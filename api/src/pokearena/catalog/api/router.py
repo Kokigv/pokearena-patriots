@@ -8,7 +8,6 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 
 from pokearena.catalog.api import wiring
-from pokearena.catalog.api.idempotent import require_key, run_idempotent
 from pokearena.catalog.api.schemas import AbilityOut, CardOut, CardPageOut, LocationOut
 from pokearena.catalog.application.create_card import (
     CreateCard,
@@ -35,6 +34,7 @@ from pokearena.identity.api.dependencies import require_admin
 from pokearena.identity.domain.principal import Principal
 from pokearena.shared.errors import FieldError, NotFound, ValidationFailed
 from pokearena.shared.idempotency import IdempotencyStore, fingerprint
+from pokearena.shared.idempotent import require_key, run_idempotent
 
 router = APIRouter(prefix="/v1", tags=["Catálogo"])
 images_router = APIRouter(prefix="/v1", tags=["Imágenes"])

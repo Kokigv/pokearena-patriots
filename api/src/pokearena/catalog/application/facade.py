@@ -7,7 +7,11 @@ para que los cambios internos del catálogo no se filtren a otros módulos.
 
 from dataclasses import dataclass, replace
 
-from pokearena.catalog.application.ports import AbilityRepository, CardRepository
+from pokearena.catalog.application.ports import (
+    AbilityRepository,
+    CardRepository,
+    LocationRepository,
+)
 from pokearena.catalog.domain.ability import Ability
 from pokearena.catalog.domain.card import Card
 from pokearena.catalog.domain.enums import Rarity
@@ -32,6 +36,14 @@ class CatalogCard:
     rarity: str
     image_key: str
     ability: CatalogAbility | None
+
+
+@dataclass(frozen=True)
+class CatalogLocation:
+    """Ubicación que se puede asignar a una partida (Partidas, US 129)."""
+
+    id: str
+    card_limit: int
 
 
 @dataclass(frozen=True)
@@ -76,13 +88,27 @@ def _ability(ability: Ability | None) -> CatalogAbility | None:
 
 
 class CatalogFacade:
-    def __init__(self, cards: CardRepository, abilities: AbilityRepository) -> None:
+    def __init__(
+        self,
+        cards: CardRepository,
+        abilities: AbilityRepository,
+        locations: LocationRepository,
+    ) -> None:
         self._cards = cards
         self._abilities = abilities
+        self._locations = locations
 
     def playable_common_codes(self) -> list[str]:
         """Cartas Comunes que un jugador puede recibir (con imagen lista)."""
         return self._cards.playable_codes(Rarity.COMUN)
+
+    def match_locations(self) -> list[CatalogLocation]:
+        """Ubicaciones habilitadas para partidas: solo las que tienen la imagen lista."""
+        return [
+            CatalogLocation(location.id, location.card_limit)
+            for location in self._locations.assignable_to_matches()
+            if location.assignable_to_matches
+        ]
 
     def browse(self, filters: BrowseFilters, only_codes: frozenset[str] | None) -> CatalogPage:
         """Una página de cartas visibles para jugadores, opcionalmente limitada a ``only_codes``.

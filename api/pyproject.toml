@@ -59,6 +59,8 @@ module = [
     "pokearena.identity.application.*",
     "pokearena.collection.domain.*",
     "pokearena.collection.application.*",
+    "pokearena.gameplay.domain.*",
+    "pokearena.gameplay.application.*",
 ]
 disallow_untyped_defs = true
 

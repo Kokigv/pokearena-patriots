@@ -8,6 +8,9 @@ Juego de cartas Pokémon por turnos simultáneos. Proyecto del curso CE-1116 (eq
 (US 123) y **Explorar el catálogo y mi colección** (US 124), con todos los criterios de aceptación
 de éxito, error y alternos.
 
+**Sprint 3:** **Crear deck** (US 125), **Buscar partida** clasificatoria (US 127), **Consultar y
+cancelar la búsqueda** con bot después de 60 segundos (US 128) e **Iniciar partida** (US 129).
+
 ## Levantar todo con un comando
 
 Requisitos: Docker y Docker Compose.
@@ -90,7 +93,7 @@ cd web && npm install && npm run dev            # http://localhost:5173
 
 ## Pruebas y calidad
 
-Sin instalar Python, todo dentro de Docker (formato, lint, tipos, arquitectura y las 137 pruebas):
+Sin instalar Python, todo dentro de Docker (formato, lint, tipos, arquitectura y las 153 pruebas):
 
 ```bash
 docker compose run --rm tests
@@ -102,7 +105,7 @@ Con Python local:
 cd api
 docker compose exec postgres psql -U pokearena -c "create database pokearena_test"   # una vez
 export DATABASE_URL=postgresql+psycopg://pokearena:pokearena@localhost:5432/pokearena_test
-pytest -q                     # 137 pruebas, incluidas las de 10.000 cartas
+pytest -q                     # 153 pruebas, incluidas las de 10.000 cartas
 ruff format --check . && ruff check .
 mypy
 PYTHONPATH=src lint-imports   # pruebas de arquitectura (RNF-ARQ-04)
@@ -120,6 +123,8 @@ api/src/pokearena/
 ├─ identity/          cuentas, inicio de sesión con Google, credenciales propias (JWT) y roles
 │  ├─ domain/ application/ infrastructure/ api/
 ├─ collection/        colección inicial, cubos y exploración del catálogo con lo que posee
+│  ├─ domain/ application/ infrastructure/ api/
+├─ gameplay/          decks, cola de búsqueda de rival, bot e inicio de partida
 │  ├─ domain/ application/ infrastructure/ api/
 └─ catalog/           cartas, habilidades y ubicaciones (fachada pública para otros módulos)
    ├─ domain/         reglas puras: valores permitidos, imágenes, efectos, búsqueda
@@ -153,3 +158,14 @@ las capas y que los módulos solo se usen por su API pública.
 | Colección inicial | 15 cartas Comunes distintas con imagen lista, elegidas en el servidor con `secrets.SystemRandom`, y 1,000 cubos. Billetera, cartas y primer movimiento de cubos se guardan en **una transacción** (unidad de trabajo): todo o nada. La llave primaria de `player_wallets` garantiza que se entregue exactamente una vez, aunque haya dos ingresos simultáneos. Si faltan Comunes o la entrega falla, el jugador entra igual y la recibe en un próximo ingreso. |
 | Explorar catálogo | `GET /v1/catalog` usa la fachada del catálogo con paginación por cursor (10.000 cartas, p95 bajo 200 ms en las pruebas) y une en memoria las copias del jugador. `owned=true` pasa la colección como filtro al catálogo, así la paginación sigue siendo correcta. |
 | Caché | Las páginas del catálogo general y la lista de Comunes se guardan en Redis 30 s (`CATALOG_CACHE_SECONDS`). La colección del jugador nunca se guarda en caché. Si Redis falla, se lee directo de PostgreSQL. |
+
+## Decisiones relevantes del Sprint 3
+
+| Tema | Decisión |
+|---|---|
+| Módulo Partidas | `gameplay/` sigue la misma arquitectura hexagonal que los demás: reglas puras en `domain/`, casos de uso y puertos en `application/`, PostgreSQL en `infrastructure/` y rutas, esquemas y `wiring.py` en `api/`. Usa Identidad, Colección y Catálogo solo por sus fachadas públicas (`*/api/public.py`); nunca lee sus tablas (contratos de `import-linter`). |
+| Crear deck | 12 cartas distintas que el jugador posee y nombre único sin distinguir mayúsculas (`409 deck-name-taken`). Igual que Crear carta, exige `Idempotency-Key`: Redis devuelve la respuesta original al reintento y la restricción única `(player_id, idempotency_key)` impide duplicados aunque se pierda Redis. |
+| Buscar partida | Mínimo 8 cubos y un deck válido. Un candado de transacción por jugador serializa sus solicitudes, `FOR UPDATE SKIP LOCKED` impide que dos emparejamientos elijan al mismo rival y los índices únicos parciales garantizan una sola búsqueda en espera y una sola partida activa. La ventana de Elo empieza en ±100 y crece 50 cada 15 s hasta ±500; el Elo se guarda en la búsqueda para no consultar la tabla de Identidad. |
+| Estado y bot | Sin consultas durante 5 minutos la búsqueda expira. Después de 60 s se ofrece el bot (`bot_available`). Si la partida no se puede preparar, solo se deshace el emparejamiento (punto de guardado) y la búsqueda sigue en espera. |
+| Iniciar partida | 3 ubicaciones con imagen lista (al menos 2 que admiten cartas, tomadas de la fachada del catálogo), mazos barajados con una semilla del servidor que se guarda con la partida, manos de 3, energía 2 y turnos de 30 s. `GET /v1/matches/{id}` nunca muestra el orden del deck ni la mano del rival. |
+

@@ -1,89 +1,128 @@
-import { useEffect, useState } from "react";
-import { api, type CatalogCard, type Deck } from "../api";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { api, ApiError, type CatalogCard, type Deck } from "../api";
+import { ErrorBanner, Field } from "./Field";
+import { useIdempotencyKey } from "./useIdempotencyKey";
+
+const DECK_SIZE = 12;
+
+/** Todas las cartas que posee el jugador, recorriendo las páginas del catálogo. */
+async function ownedCards(): Promise<CatalogCard[]> {
+  const all: CatalogCard[] = [];
+  let cursor: string | null = null;
+  do {
+    const params = new URLSearchParams({ owned: "true", limit: "100" });
+    if (cursor) params.set("cursor", cursor);
+    const page = await api.catalog(params);
+    all.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return all;
+}
 
 export function DeckBuilder() {
   const [cards, setCards] = useState<CatalogCard[]>([]);
   const [decks, setDecks] = useState<Deck[]>([]);
   const [chosen, setChosen] = useState<string[]>([]);
   const [name, setName] = useState("");
-  const [message, setMessage] = useState("");
+  const [error, setError] = useState<ApiError | null>(null);
+  const [saved, setSaved] = useState<Deck | null>(null);
+  const [busy, setBusy] = useState(false);
+  const idem = useIdempotencyKey();
 
-  const refresh = async () => {
-    const collection = await api.myCollection();
-    const all: CatalogCard[] = [];
-    let cursor: string | null = null;
-    do {
-      const params = new URLSearchParams({ owned: "true", limit: "100" });
-      if (cursor) params.set("cursor", cursor);
-      const page = await api.catalog(params);
-      all.push(...page.items);
-      cursor = page.next_cursor;
-    } while (cursor);
-    setCards(all.filter((c) => collection.cards.some((owned) => owned.card_code === c.code)));
-    setDecks(await api.decks());
-  };
-
-  useEffect(() => {
-    refresh().catch((e: Error) => setMessage(e.message));
+  const load = useCallback(async () => {
+    try {
+      const [owned, mine] = await Promise.all([ownedCards(), api.decks()]);
+      setCards(owned);
+      setDecks(mine);
+    } catch (err) {
+      setError(err instanceof ApiError ? err : new ApiError(0, "network", String(err)));
+    }
   }, []);
 
-  const toggle = (code: string) => {
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  function toggle(code: string) {
     setChosen((prev) =>
       prev.includes(code)
         ? prev.filter((c) => c !== code)
-        : prev.length < 12
+        : prev.length < DECK_SIZE
           ? [...prev, code]
           : prev,
     );
-  };
-  const save = async () => {
+    idem.renew();
+  }
+
+  function rename(value: string) {
+    setName(value);
+    idem.renew();
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setSaved(null);
     try {
-      await api.createDeck({ name: name.trim(), card_codes: chosen });
+      const deck = await api.createDeck({ name: name.trim(), card_codes: chosen }, idem.current());
+      setSaved(deck);
       setChosen([]);
       setName("");
-      setMessage("Deck guardado correctamente");
-      await refresh();
-    } catch (e) {
-      setMessage((e as Error).message);
+      idem.renew();
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err : new ApiError(0, "network", String(err)));
+    } finally {
+      setBusy(false);
     }
-  };
+  }
 
   return (
-    <section>
-      <h2>Mis decks</h2>
-      {decks.length === 0 ? (
-        <p>Aún no tenés decks.</p>
-      ) : (
-        <ul>
-          {decks.map((d) => (
-            <li key={d.id}>
-              {d.name} · {d.card_codes.length} cartas
-            </li>
+    <div className="search">
+      <form className="panel" onSubmit={submit}>
+        <h2>Mis decks</h2>
+        <ErrorBanner message={error && !error.errors.length ? error.message : null} />
+        {saved && <p className="ok">Deck «{saved.name}» guardado.</p>}
+        {decks.length === 0 ? (
+          <p className="muted">Aún no tienes decks.</p>
+        ) : (
+          <ul>
+            {decks.map((d) => (
+              <li key={d.id}>
+                {d.name} · {d.card_codes.length} cartas
+              </li>
+            ))}
+          </ul>
+        )}
+        <h3>
+          Crear deck ({chosen.length}/{DECK_SIZE} cartas distintas)
+        </h3>
+        <Field label="Nombre del deck" error={error?.fieldError("name")}>
+          <input value={name} maxLength={60} onChange={(e) => rename(e.target.value)} />
+        </Field>
+        {error?.fieldError("card_codes") && (
+          <div className="banner banner--error">{error.fieldError("card_codes")}</div>
+        )}
+        <div className="deck-grid">
+          {cards.map((c) => (
+            <button
+              key={c.code}
+              type="button"
+              aria-pressed={chosen.includes(c.code)}
+              className={chosen.includes(c.code) ? "deck-card deck-card--chosen" : "deck-card"}
+              onClick={() => toggle(c.code)}
+            >
+              {c.name} ({c.code})
+            </button>
           ))}
-        </ul>
-      )}
-      <h3>Crear Deck ({chosen.length}/12 cartas distintas)</h3>
-      <label>
-        Nombre del deck{" "}
-        <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <div className="deck-grid">
-        {cards.map((c) => (
-          <button
-            key={c.code}
-            type="button"
-            aria-pressed={chosen.includes(c.code)}
-            className={chosen.includes(c.code) ? "deck-card deck-card--chosen" : "deck-card"}
-            onClick={() => toggle(c.code)}
-          >
-            {c.name} ({c.code})
+        </div>
+        <div className="row">
+          <button disabled={busy || chosen.length !== DECK_SIZE || !name.trim()}>
+            Guardar deck
           </button>
-        ))}
-      </div>
-      <button type="button" disabled={chosen.length !== 12 || !name.trim()} onClick={save}>
-        Guardar deck
-      </button>
-      {message && <p role="status">{message}</p>}
-    </section>
+        </div>
+      </form>
+    </div>
   );
 }

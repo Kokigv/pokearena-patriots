@@ -238,6 +238,14 @@ class SqlLocationRepository:
         row = self._session.execute(stmt).first()
         return _location(row) if row else None
 
+    def assignable_to_matches(self) -> list[Location]:
+        stmt = (
+            select(locations)
+            .where(locations.c.image_status == ImageStatus.READY.value)
+            .order_by(locations.c.created_at, locations.c.id)
+        )
+        return [_location(row) for row in self._session.execute(stmt).all()]
+
     def add(self, draft: LocationDraft, images: StoredImages, idempotency_key: str) -> Location:
         try:
             row = self._session.execute(

@@ -1,21 +1,24 @@
 openapi: 3.1.0
 info:
   title: PokéArena API
-  version: 0.1.0
+  version: 0.3.0
   description: |
     Contrato de la API de PokéArena (RNF-API-01: se escribe y revisa antes del código).
     Sprint 1: identidad de prueba, Crear carta (US 119), Buscar carta (US 120) y Crear ubicación (US 122).
     Sprint 2: Inicio de sesión con proveedor (US 116), Recibir colección inicial (US 123) y
     Explorar el catálogo y mi colección (US 124).
-    Sprint 3: Crear Deck (125), Buscar Partida (127), Consultar/cancelar (128), Iniciar (129).
+    Sprint 3: Crear deck (US 125), Buscar partida (US 127), Consultar y cancelar la búsqueda
+    (US 128) e Iniciar partida (US 129).
 
     **Errores.** Todas las respuestas de error usan `application/problem+json` (RFC 9457) con
     tipos propios del dominio: `unauthenticated` y `token-expired` (401), `forbidden` (403),
-    `not-found` (404), `request-in-progress` (409), `validation-error`, `ability-not-found` e
+    `not-found` (404), `request-in-progress`, `deck-name-taken`, `active-match`,
+    `search-in-progress`, `search-matched`, `search-closed`, `bot-not-available` y
+    `match-setup-failed` (409), `validation-error`, `ability-not-found`, `not-enough-cubes` e
     `idempotency-key-reused` (422), `invalid-provider-token` (401) e
     `identity-provider-unavailable` (503).
 
-    **Idempotencia.** Las operaciones de creación del catálogo exigen el encabezado `Idempotency-Key`
+    **Idempotencia.** Las operaciones de creación exigen el encabezado `Idempotency-Key`
     (un UUID generado por el cliente). Reenviar la misma solicitud con la misma llave devuelve la
     respuesta original con `Idempotent-Replayed: true` y no crea otro registro.
 servers:
@@ -28,139 +31,12 @@ tags:
   - name: Desarrollo (no existe en producción)
   - name: Catálogo
   - name: Colección
+  - name: Decks
   - name: Matchmaking
+  - name: Partidas
   - name: Imágenes
 
 paths:
-  /v1/me/decks:
-    get:
-      summary: Listar los decks del jugador autenticado
-      responses:
-        '200': {description: Lista de decks propios}
-        '401': {description: Sesión inválida}
-    post:
-      summary: Crear un deck de 12 cartas distintas de la colección del jugador
-      parameters:
-        - in: header
-          name: Idempotency-Key
-          required: false
-          schema: {type: string}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [name, card_codes]
-              properties:
-                name: {type: string, minLength: 1, maxLength: 60}
-                card_codes: {type: array, minItems: 12, maxItems: 12, uniqueItems: true, items: {type: string}}
-      responses:
-        '201': {description: Deck creado o recuperado al reintentar}
-        '401': {description: Sesión inválida}
-        '409': {description: Conflicto de nombre o clave}
-        '422': {description: Nombre o selección de cartas inválidos}
-  /v1/me/decks/{deck_id}:
-    get:
-      summary: Consultar un deck propio
-      parameters:
-        - in: path
-          name: deck_id
-          required: true
-          schema: {type: string, format: uuid}
-      responses:
-        '200': {description: Deck solicitado}
-        '401': {description: Sesión inválida}
-        '404': {description: El jugador no tiene ese deck}
-  /v1/matches/search:
-    post:
-      tags: [Matchmaking]
-      summary: Iniciar la búsqueda de un rival en clasificatoria
-      description: |
-        Registra al jugador en la cola de emparejamiento con el deck indicado. Reenviar la
-        solicitud con el mismo deck devuelve la búsqueda en espera existente.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [deck_id]
-              properties:
-                deck_id: {type: string, format: uuid}
-      responses:
-        '201':
-          description: Búsqueda registrada o búsqueda en espera ya existente
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [search_id, status]
-                properties:
-                  search_id: {type: string, format: uuid}
-                  status: {type: string, enum: [WAITING, MATCHED]}
-                  match_id: {type: string, format: uuid}
-        '401': {description: Sesión inválida}
-        '404': {description: Deck inexistente o ajeno}
-        '409': {description: Partida activa o búsqueda en espera con otro deck}
-        '422': {description: Deck inválido o cubos insuficientes (mínimo 8)}
-  /v1/matches/search/{search_id}:
-    get:
-      tags: [Matchmaking]
-      summary: Consultar el estado de una búsqueda propia
-      parameters: [{name: search_id, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses:
-        '200':
-          description: Estado de la búsqueda
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [search_id, status]
-                properties:
-                  search_id: {type: string, format: uuid}
-                  status: {type: string, enum: [WAITING, MATCHED, EXPIRED, CANCELLED]}
-                  match_id: {type: [string, 'null'], format: uuid}
-                  bot_available: {type: boolean}
-        '401': {description: Sesión inválida}
-        '404': {description: Búsqueda ajena o inexistente}
-        '422': {description: Identificador inválido}
-  /v1/matches/search/{search_id}/cancel:
-    post:
-      tags: [Matchmaking]
-      summary: Cancelar una búsqueda propia
-      parameters: [{name: search_id, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses:
-        '200':
-          description: Estado de la búsqueda
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [search_id, status]
-                properties:
-                  search_id: {type: string, format: uuid}
-                  status: {type: string, enum: [CANCELLED, EXPIRED]}
-        '401': {description: Sesión inválida}
-        '404': {description: Búsqueda ajena o inexistente}
-        '422': {description: Identificador inválido}
-        '409': {description: Partida ya encontrada}
-  /v1/matches/search/{search_id}/bot:
-    post:
-      tags: [Matchmaking]
-      summary: Aceptar oferta de bot después de 60 segundos
-      parameters: [{name: search_id, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses:
-        "200": { description: Partida con bot creada }
-        "409": { description: Oferta no disponible }
-  /v1/matches/{match_id}:
-    get:
-      tags: [Partidas]
-      summary: Estado inicial de la partida con privacidad entre jugadores (US 129)
-      parameters: [{name: match_id, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses:
-        "200": { description: Estado de la partida visible al jugador }
-        "404": { description: Partida ajena o inexistente }
   /v1/auth/google:
     post:
       tags: [Identidad]
@@ -496,6 +372,156 @@ paths:
             image/*: { schema: { type: string, format: binary } }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /v1/me/decks:
+    get:
+      tags: [Decks]
+      summary: Mis decks
+      responses:
+        "200":
+          description: Decks del jugador, del más antiguo al más reciente
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Deck" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    post:
+      tags: [Decks]
+      summary: Crear deck
+      description: |
+        12 cartas distintas de la colección del jugador y un nombre único (sin distinguir
+        mayúsculas). Reenviar la misma solicitud con la misma llave devuelve el deck original.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeckInput" }
+      responses:
+        "201":
+          description: Deck creado (o el original, en un reintento)
+          headers:
+            Location: { schema: { type: string }, description: "/v1/me/decks/{deck_id}" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deck" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /v1/me/decks/{deck_id}:
+    get:
+      tags: [Decks]
+      summary: Consultar un deck propio
+      parameters:
+        - { name: deck_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Deck
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deck" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /v1/matches/search:
+    post:
+      tags: [Matchmaking]
+      summary: Buscar partida clasificatoria
+      description: |
+        Registra al jugador en la cola con el deck indicado (mínimo 8 cubos). La ventana de Elo
+        empieza en ±100 y crece 50 puntos cada 15 segundos hasta ±500. Reenviar la solicitud con
+        el mismo deck devuelve la búsqueda en espera existente.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deck_id]
+              properties:
+                deck_id: { type: string, format: uuid }
+      responses:
+        "201":
+          description: Búsqueda registrada, emparejada o la búsqueda en espera ya existente
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MatchSearch" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /v1/matches/search/{search_id}:
+    get:
+      tags: [Matchmaking]
+      summary: Consultar el estado de una búsqueda propia
+      description: |
+        Cada consulta mantiene viva la búsqueda; sin consultas durante 5 minutos expira. Después
+        de 60 segundos en espera `bot_available` es `true`.
+      parameters:
+        - { name: search_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Estado de la búsqueda
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MatchSearchStatus" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /v1/matches/search/{search_id}/cancel:
+    post:
+      tags: [Matchmaking]
+      summary: Cancelar una búsqueda propia
+      parameters:
+        - { name: search_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Búsqueda cancelada (o expirada, si ya había vencido)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MatchSearch" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /v1/matches/search/{search_id}/bot:
+    post:
+      tags: [Matchmaking]
+      summary: Jugar contra el bot después de 60 segundos
+      parameters:
+        - { name: search_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Partida contra el bot creada (o la partida ya encontrada)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MatchSearch" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /v1/matches/{match_id}:
+    get:
+      tags: [Partidas]
+      summary: Estado de la partida visible para el jugador
+      description: Nunca incluye el orden del deck, las cartas en mano ni la pila del rival.
+      parameters:
+        - { name: match_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Estado de la partida
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MatchView" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -526,6 +552,14 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
     InProgress:
       description: Otra solicitud con la misma llave se está procesando (`request-in-progress`)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Conflict:
+      description: |
+        El estado actual no permite la operación (`deck-name-taken`, `active-match`,
+        `search-in-progress`, `search-matched`, `search-closed`, `bot-not-available`,
+        `match-setup-failed` o `request-in-progress`)
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -733,3 +767,63 @@ components:
         image: { $ref: "#/components/schemas/Image" }
         assignable_to_matches: { type: boolean }
         created_at: { type: string, format: date-time }
+
+    DeckInput:
+      type: object
+      required: [name, card_codes]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        card_codes:
+          type: array
+          minItems: 12
+          maxItems: 12
+          uniqueItems: true
+          items: { type: string, example: PKA-FUE-001 }
+
+    Deck:
+      type: object
+      required: [id, name, card_codes]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        card_codes: { type: array, items: { type: string } }
+
+    SearchStatus:
+      type: string
+      enum: [WAITING, MATCHED, EXPIRED, CANCELLED]
+
+    MatchSearch:
+      type: object
+      required: [search_id, status]
+      properties:
+        search_id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/SearchStatus" }
+        match_id: { type: string, format: uuid, description: Solo cuando status es MATCHED }
+
+    MatchSearchStatus:
+      type: object
+      required: [search_id, status, match_id, bot_available]
+      properties:
+        search_id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/SearchStatus" }
+        match_id: { type: [string, "null"], format: uuid }
+        bot_available: { type: boolean }
+
+    MatchView:
+      type: object
+      required:
+        [id, status, bot, locations, energy, turn, turn_seconds, cube_stake, my_hand,
+         my_draw_count, opponent_hand_count, my_cemetery]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [ACTIVE] }
+        bot: { type: boolean }
+        locations: { type: array, items: { type: string, format: uuid }, minItems: 3, maxItems: 3 }
+        energy: { type: integer }
+        turn: { type: integer }
+        turn_seconds: { type: integer }
+        cube_stake: { type: integer }
+        my_hand: { type: array, items: { type: string } }
+        my_draw_count: { type: integer }
+        opponent_hand_count: { type: integer }
+        my_cemetery: { type: array, items: { type: string } }

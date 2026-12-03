@@ -9,9 +9,7 @@ from pokearena.catalog.api.router import images_router
 from pokearena.catalog.api.router import router as catalog_router
 from pokearena.collection.api.onboarding import onboarding_factory
 from pokearena.collection.api.router import router as collection_router
-from pokearena.gameplay.api.matches import router as match_router
-from pokearena.gameplay.api.router import router as gameplay_router
-from pokearena.gameplay.api.search import router as search_router
+from pokearena.gameplay.api.router import decks_router, matches_router, matchmaking_router
 from pokearena.identity.api.dependencies import ONBOARDING_FACTORY
 from pokearena.identity.api.router import auth_router, dev_router, me_router
 from pokearena.shared import http
@@ -23,10 +21,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     app = FastAPI(
         title="PokéArena API",
-        version="0.2.0",
+        version="0.3.0",
         description=(
-            "Sprint 2: inicio de sesión con Google, colección inicial y exploración del "
-            "catálogo. Contrato en api/openapi.yaml."
+            "Sprint 3: decks, búsqueda de rival en clasificatoria, bot e inicio de partida. "
+            "Contrato en api/openapi.yaml."
         ),
     )
     # Raíz de composición: Identidad expone el puerto PlayerOnboarding y Colección lo
@@ -43,9 +41,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router)
     app.include_router(me_router)
     app.include_router(collection_router)
-    app.include_router(gameplay_router)
-    app.include_router(search_router)
-    app.include_router(match_router)
+    app.include_router(decks_router)
+    app.include_router(matchmaking_router)  # antes de /matches/{match_id}
+    app.include_router(matches_router)
     app.include_router(catalog_router)
     app.include_router(images_router)
     # RNF-SEG-10: el mecanismo de usuarios de prueba no existe en producción.

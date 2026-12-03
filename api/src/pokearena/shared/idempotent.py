@@ -1,4 +1,7 @@
-"""Ejecución idempotente de operaciones de creación en la capa HTTP (RNF-INT-01)."""
+"""Ejecución idempotente de operaciones de creación en la capa HTTP (RNF-INT-01).
+
+La comparten los módulos que exponen creaciones reintentables (Catálogo, Partidas).
+"""
 
 import contextlib
 import logging

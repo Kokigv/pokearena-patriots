@@ -9,6 +9,7 @@ source_modules =
     pokearena.catalog.domain
     pokearena.identity.domain
     pokearena.collection.domain
+    pokearena.gameplay.domain
 forbidden_modules =
     fastapi
     starlette
@@ -46,6 +47,15 @@ layers =
     pokearena.collection.application
     pokearena.collection.domain
 
+[importlinter:contract:gameplay-layers]
+name = Capas hexagonales del módulo Partidas
+type = layers
+layers =
+    pokearena.gameplay.api
+    pokearena.gameplay.infrastructure
+    pokearena.gameplay.application
+    pokearena.gameplay.domain
+
 [importlinter:contract:module-boundaries]
 name = Catálogo solo usa Identidad a través de su API pública (RNF-ARQ-03)
 type = forbidden
@@ -56,15 +66,17 @@ source_modules =
 forbidden_modules =
     pokearena.identity
     pokearena.collection
+    pokearena.gameplay
 
 [importlinter:contract:identity-independent]
-name = Identidad no depende de Catálogo ni de Colección (Colección implementa su puerto)
+name = Identidad no depende de Catálogo, Colección ni Partidas (Colección implementa su puerto)
 type = forbidden
 source_modules =
     pokearena.identity
 forbidden_modules =
     pokearena.catalog
     pokearena.collection
+    pokearena.gameplay
 
 [importlinter:contract:collection-uses-catalog-facade]
 name = Colección usa Catálogo solo por su fachada pública (ADR-001, regla 2)
@@ -90,3 +102,50 @@ source_modules =
     pokearena.collection.application
 forbidden_modules =
     pokearena.identity
+
+[importlinter:contract:collection-independent-of-gameplay]
+name = Colección no depende de Partidas
+type = forbidden
+source_modules =
+    pokearena.collection
+forbidden_modules =
+    pokearena.gameplay
+
+[importlinter:contract:gameplay-uses-public-apis]
+name = Partidas usa Identidad, Colección y Catálogo solo por sus fachadas públicas (ADR-001)
+type = forbidden
+source_modules =
+    pokearena.gameplay
+forbidden_modules =
+    pokearena.catalog.domain
+    pokearena.catalog.infrastructure
+    pokearena.catalog.api.router
+    pokearena.catalog.api.wiring
+    pokearena.catalog.application.create_card
+    pokearena.catalog.application.create_location
+    pokearena.catalog.application.search_cards
+    pokearena.catalog.application.ports
+    pokearena.collection.domain
+    pokearena.collection.infrastructure
+    pokearena.collection.api.router
+    pokearena.collection.api.wiring
+    pokearena.collection.api.onboarding
+    pokearena.collection.application.explore_catalog
+    pokearena.collection.application.initial_collection
+    pokearena.collection.application.ports
+    pokearena.identity.infrastructure
+    pokearena.identity.api.router
+    pokearena.identity.application.login
+    pokearena.identity.application.authentication
+allow_indirect_imports = True
+
+[importlinter:contract:gameplay-domain-isolated]
+name = El dominio y los casos de uso de Partidas no conocen otros módulos
+type = forbidden
+source_modules =
+    pokearena.gameplay.domain
+    pokearena.gameplay.application
+forbidden_modules =
+    pokearena.identity
+    pokearena.collection
+    pokearena.catalog

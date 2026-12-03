@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, CARD_TYPES, label, type CatalogCard } from "../api";
+import { CatalogCardView } from "./CatalogCardView";
 import { ErrorBanner, Field } from "./Field";
 
 const FILTERS = { type: "", cost_min: "", cost_max: "", owned: false };
@@ -13,31 +14,6 @@ function toParams(f: Filters, cursor: string | null): URLSearchParams {
   if (f.owned) params.set("owned", "true");
   if (cursor) params.set("cursor", cursor);
   return params;
-}
-
-function CatalogCardView({ card }: { card: CatalogCard }) {
-  return (
-    <article className={card.owned ? "card card--owned" : "card card--missing"}>
-      {/* Versión grande de la imagen (criterio de la US 124). */}
-      <img src={card.image_url} alt={card.name} width={200} height={280} loading="lazy" />
-      <div className="card__body">
-        <strong>{card.name}</strong>
-        <code>{card.code}</code>
-        <span>
-          {label(card.type)} · {label(card.rarity)}
-        </span>
-        <span>
-          Costo {card.cost} · Poder {card.power}
-        </span>
-        <span>{card.ability ? card.ability.name : "Sin habilidad"}</span>
-        <span className={card.owned ? "ok" : "muted"}>
-          {card.owned
-            ? `La tienes · ${card.copies} ${card.copies === 1 ? "copia" : "copias"}`
-            : "No la tienes"}
-        </span>
-      </div>
-    </article>
-  );
 }
 
 export function CatalogExplorer() {

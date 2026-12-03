@@ -1,11 +1,11 @@
 import uuid
-from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from pokearena.gameplay.api.search import candidate_for
+from pokearena.gameplay.domain.matchmaking import MatchSearch, SearchStatus
+from pokearena.gameplay.infrastructure.sql_matchmaking import SqlMatchSearchRepository
 from pokearena.shared.db import get_engine
 
 
@@ -21,9 +21,11 @@ def test_stale_search_expires_and_cannot_match(client, player, admin, action):
             {"s": sid, "p": owner, "d": str(uuid.uuid4())},
         )
         session.commit()
-        assert (
-            candidate_for(session, {"created_at": datetime.now(UTC), "player_id": other}, 0) is None
+        own = session.execute(text("SELECT now()")).scalar_one()
+        search = MatchSearch(
+            str(uuid.uuid4()), other, str(uuid.uuid4()), SearchStatus.WAITING, own, own
         )
+        assert SqlMatchSearchRepository(session).find_candidate(search, 500) is None
     path = f"/v1/matches/search/{sid}"
     assert client.get(path, headers=admin).status_code == 404
     response = (

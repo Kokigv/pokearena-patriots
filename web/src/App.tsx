@@ -3,9 +3,9 @@ import { api, session, type Me } from "./api";
 import { CardForm } from "./components/CardForm";
 import { CardSearch } from "./components/CardSearch";
 import { CatalogExplorer } from "./components/CatalogExplorer";
+import { DeckBuilder } from "./components/DeckBuilder";
 import { LocationForm } from "./components/LocationForm";
 import { Login } from "./components/Login";
-import { DeckBuilder } from "./components/DeckBuilder";
 import { Matchmaking } from "./components/Matchmaking";
 
 const PLAYER_TABS = {

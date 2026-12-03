@@ -70,6 +70,10 @@ class LocationRepository(Protocol):
 
     def get(self, location_id: str) -> Location | None: ...
 
+    def assignable_to_matches(self) -> list[Location]:
+        """Ubicaciones con la imagen lista: las que se pueden asignar a una partida."""
+        ...
+
     def update_thumbnail(
         self, location_id: str, thumb_key: str | None, status: ImageStatus
     ) -> Location: ...

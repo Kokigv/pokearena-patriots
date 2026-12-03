@@ -9,8 +9,11 @@ from pokearena.catalog.application.facade import CatalogFacade
 from pokearena.catalog.infrastructure.sql_repositories import (
     SqlAbilityRepository,
     SqlCardRepository,
+    SqlLocationRepository,
 )
 
 
 def build_catalog_facade(session: Session) -> CatalogFacade:
-    return CatalogFacade(SqlCardRepository(session), SqlAbilityRepository(session))
+    return CatalogFacade(
+        SqlCardRepository(session), SqlAbilityRepository(session), SqlLocationRepository(session)
+    )

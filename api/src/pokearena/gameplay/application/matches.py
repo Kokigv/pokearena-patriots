@@ -7,7 +7,12 @@ from pokearena.gameplay.application.ports import (
     SeedSource,
 )
 from pokearena.gameplay.domain.errors import DeckNotFound, MatchNotFound
-from pokearena.gameplay.domain.match import PlayerView, player_view, prepare_state
+from pokearena.gameplay.domain.match import (
+    PlayerView,
+    ensure_playable_locations,
+    player_view,
+    prepare_state,
+)
 from pokearena.gameplay.domain.matchmaking import MatchSearch
 
 
@@ -34,6 +39,10 @@ class StartMatch:
         if deck is None:
             raise DeckNotFound("Deck inexistente o ajeno")
         return list(deck.card_codes)
+
+    def ensure_possible(self) -> None:
+        """Falla con ``MatchSetupFailed`` si el catálogo no permite preparar ninguna partida."""
+        ensure_playable_locations(self._locations.match_locations())
 
     def execute(self, first: MatchSearch, second: MatchSearch | None = None) -> str:
         deck_one = self._cards(first)

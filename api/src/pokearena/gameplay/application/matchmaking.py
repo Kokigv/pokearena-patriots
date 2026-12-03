@@ -98,6 +98,9 @@ class StartSearch:
         self._ensure_valid_deck(player_id, deck_id)
         if self._collection.cubes(player_id) < MIN_CUBES_TO_SEARCH:
             raise NotEnoughCubes(MIN_CUBES_TO_SEARCH)
+        # Sin ubicaciones suficientes ninguna partida puede empezar: se avisa en lugar de dejar
+        # al jugador esperando en la cola.
+        self._start_match.ensure_possible()
 
         own = self._searches.add(player_id, deck_id, self._players.elo(player_id) or 0)
         candidate = self._candidate(own)

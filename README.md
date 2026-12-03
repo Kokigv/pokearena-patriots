@@ -93,7 +93,7 @@ cd web && npm install && npm run dev            # http://localhost:5173
 
 ## Pruebas y calidad
 
-Sin instalar Python, todo dentro de Docker (formato, lint, tipos, arquitectura y las 153 pruebas):
+Sin instalar Python, todo dentro de Docker (formato, lint, tipos, arquitectura y las 154 pruebas):
 
 ```bash
 docker compose run --rm tests
@@ -105,7 +105,7 @@ Con Python local:
 cd api
 docker compose exec postgres psql -U pokearena -c "create database pokearena_test"   # una vez
 export DATABASE_URL=postgresql+psycopg://pokearena:pokearena@localhost:5432/pokearena_test
-pytest -q                     # 153 pruebas, incluidas las de 10.000 cartas
+pytest -q                     # 154 pruebas, incluidas las de 10.000 cartas
 ruff format --check . && ruff check .
 mypy
 PYTHONPATH=src lint-imports   # pruebas de arquitectura (RNF-ARQ-04)

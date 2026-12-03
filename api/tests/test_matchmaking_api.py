@@ -146,21 +146,30 @@ def test_bot_after_sixty_seconds(client):
     assert again.json() == accepted.json()
 
 
-def test_match_needs_locations_and_search_stays_waiting(client):
+def test_search_is_rejected_without_enough_locations(client):
     _seed_locations(count=3, card_limit=0)  # ninguna permite cartas
     _seed_locations(count=5, status="FAILED")  # sin imagen lista: no se asignan
     one, deck_one = _ready_player(client, "jugador-1")
-    two, deck_two = _ready_player(client, "jugador-2")
+    response = _search(client, one, deck_one)
+    assert response.status_code == 409
+    assert response.json()["type"].endswith("match-setup-failed")
+    assert "ubicaciones" in response.json()["detail"]
+    _seed_locations(count=2, card_limit=1)
     assert _search(client, one, deck_one).json()["status"] == "WAITING"
-    second = _search(client, two, deck_two)
-    assert second.status_code == 201
-    assert second.json()["status"] == "WAITING"
+
+
+def test_bot_fails_cleanly_if_locations_disappear(client):
+    _seed_locations()
+    two, deck_two = _ready_player(client, "jugador-2")
+    sid = _search(client, two, deck_two).json()["search_id"]
     with get_engine().begin() as conn:
+        conn.execute(text("UPDATE locations SET image_status='FAILED'"))
         conn.execute(
             text(
                 "UPDATE match_searches SET created_at = now() - interval '61 seconds' WHERE id=:i"
             ),
-            {"i": second.json()["search_id"]},
+            {"i": sid},
         )
-    bot = client.post(f"/v1/matches/search/{second.json()['search_id']}/bot", headers=two)
+    bot = client.post(f"/v1/matches/search/{sid}/bot", headers=two)
     assert bot.status_code == 409 and bot.json()["type"].endswith("match-setup-failed")
+    assert client.get(f"/v1/matches/search/{sid}", headers=two).json()["status"] == "WAITING"

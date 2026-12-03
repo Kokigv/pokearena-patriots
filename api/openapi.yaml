@@ -429,7 +429,8 @@ paths:
       tags: [Matchmaking]
       summary: Buscar partida clasificatoria
       description: |
-        Registra al jugador en la cola con el deck indicado (mínimo 8 cubos). La ventana de Elo
+        Registra al jugador en la cola con el deck indicado (mínimo 8 cubos). Si el catálogo aún no
+        tiene las ubicaciones para una partida responde `409 match-setup-failed`. La ventana de Elo
         empieza en ±100 y crece 50 puntos cada 15 segundos hasta ±500. Reenviar la solicitud con
         el mismo deck devuelve la búsqueda en espera existente.
       requestBody:

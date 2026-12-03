@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type CatalogCard, type Deck } from "../api";
+import { CatalogCardView } from "./CatalogCardView";
 import { ErrorBanner, Field } from "./Field";
 import { useIdempotencyKey } from "./useIdempotencyKey";
 
@@ -104,25 +105,23 @@ export function DeckBuilder() {
         {error?.fieldError("card_codes") && (
           <div className="banner banner--error">{error.fieldError("card_codes")}</div>
         )}
-        <div className="deck-grid">
-          {cards.map((c) => (
-            <button
-              key={c.code}
-              type="button"
-              aria-pressed={chosen.includes(c.code)}
-              className={chosen.includes(c.code) ? "deck-card deck-card--chosen" : "deck-card"}
-              onClick={() => toggle(c.code)}
-            >
-              {c.name} ({c.code})
-            </button>
-          ))}
-        </div>
         <div className="row">
           <button disabled={busy || chosen.length !== DECK_SIZE || !name.trim()}>
             Guardar deck
           </button>
         </div>
       </form>
+      <div className="results">
+        {cards.map((c) => (
+          <CatalogCardView
+            key={c.code}
+            card={c}
+            selected={chosen.includes(c.code)}
+            canSelect={chosen.length < DECK_SIZE}
+            onToggle={() => toggle(c.code)}
+          />
+        ))}
+      </div>
     </div>
   );
 }

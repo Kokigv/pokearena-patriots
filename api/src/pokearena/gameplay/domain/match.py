@@ -44,6 +44,18 @@ class GameMatch:
     state: MatchState
 
 
+NOT_ENOUGH_LOCATIONS = (
+    "Todavía no se pueden jugar partidas: el catálogo necesita al menos 3 ubicaciones con "
+    "imagen lista y al menos 2 de ellas deben admitir cartas."
+)
+
+
+def ensure_playable_locations(locations: Sequence[MatchLocation]) -> None:
+    """Con estas ubicaciones se puede preparar una partida (antes de entrar a la cola)."""
+    if len(locations) < LOCATIONS_PER_MATCH or sum(v.card_limit > 0 for v in locations) < 2:
+        raise MatchSetupFailed(NOT_ENOUGH_LOCATIONS)
+
+
 def _pick_locations(valid: Sequence[MatchLocation], rng: Random) -> list[MatchLocation]:
     if len(valid) < LOCATIONS_PER_MATCH:
         raise MatchSetupFailed("No hay tres ubicaciones habilitadas para la partida")

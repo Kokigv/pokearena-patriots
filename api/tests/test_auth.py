@@ -1,5 +1,6 @@
 """401 y 403 distinguibles (RNF-SEG-03) e identidad de prueba solo fuera de producción."""
 
+import os
 from datetime import UTC, datetime, timedelta
 
 import jwt
@@ -66,7 +67,14 @@ def test_admin_role_comes_from_configuration(client: TestClient, admin, player) 
 
 
 def test_test_identity_does_not_exist_in_production() -> None:
-    prod = create_app(Settings(app_env="production"))
+    # En producción los secretos deben ser propios (Sprint 4: ensure_safe_for_production).
+    prod = create_app(
+        Settings(
+            app_env="production",
+            jwt_secret="una-llave-de-produccion-de-al-menos-32-bytes",
+            database_url=os.environ["DATABASE_URL"],
+        )
+    )
     with TestClient(prod) as client:
         assert client.post("/v1/dev/tokens", json={"subject": "admin-1"}).status_code == 404
         paths = client.get("/openapi.json").json()["paths"]

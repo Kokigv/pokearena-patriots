@@ -17,6 +17,9 @@ dependencies = [
     "pyjwt[crypto]>=2.9",
     "boto3>=1.35",
     "python-multipart>=0.0.9",
+    # Manejo de secretos en Azure (Sprint 4): Key Vault con identidad administrada.
+    "azure-identity>=1.17",
+    "azure-keyvault-secrets>=4.8",
 ]
 
 [project.optional-dependencies]

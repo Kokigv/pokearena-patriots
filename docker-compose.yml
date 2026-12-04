@@ -5,7 +5,11 @@ name: pokearena
 
 x-api-env: &api-env
   APP_ENV: ${APP_ENV:-development}
-  DATABASE_URL: postgresql+psycopg://pokearena:pokearena@postgres:5432/pokearena
+  # Manejo de secretos (Sprint 4). En local los secretos vienen de .env (SECRETS_BACKEND=env).
+  # En Azure: SECRETS_BACKEND=azure-keyvault y KEY_VAULT_URL, con la identidad administrada.
+  SECRETS_BACKEND: ${SECRETS_BACKEND:-env}
+  KEY_VAULT_URL: ${KEY_VAULT_URL:-}
+  DATABASE_URL: postgresql+psycopg://pokearena:${POSTGRES_PASSWORD:-pokearena}@postgres:5432/pokearena
   REDIS_URL: redis://redis:6379/0
   JWT_SECRET: ${JWT_SECRET:-cambie-este-secreto-en-produccion-32b}
   ADMIN_SUBJECTS: ${ADMIN_SUBJECTS:-admin-1}
@@ -31,7 +35,7 @@ services:
     environment:
       POSTGRES_DB: pokearena
       POSTGRES_USER: pokearena
-      POSTGRES_PASSWORD: pokearena
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pokearena}
     volumes: [pgdata:/var/lib/postgresql/data]
     ports: ["5432:5432"]
     healthcheck:
@@ -85,7 +89,7 @@ services:
     working_dir: /app
     volumes: ["./api:/app", "pip-cache:/root/.cache/pip"]
     environment:
-      DATABASE_URL: postgresql+psycopg://pokearena:pokearena@postgres:5432/pokearena_test
+      DATABASE_URL: postgresql+psycopg://pokearena:${POSTGRES_PASSWORD:-pokearena}@postgres:5432/pokearena_test
       REDIS_URL: redis://redis:6379/15
       PYTHONPATH: src
     command:

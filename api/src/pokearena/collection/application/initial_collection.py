@@ -51,12 +51,28 @@ class GrantInitialCollection:
         try:
             grant = choose_initial_grant(self._catalog.playable_common_codes(), self._random)
         except NotEnoughCommonCards as exc:
-            log.info("Colección inicial pendiente para %s: %s", player_id, exc)
+            log.warning(
+                "Colección inicial pendiente para %s: %s",
+                player_id,
+                exc,
+                extra={"player_id": player_id, "outcome": GrantOutcome.NOT_ENOUGH_CARDS.value},
+            )
             return GrantOutcome.NOT_ENOUGH_CARDS
         try:
             granted = self._collection.grant_initial(player_id, grant)
         except Exception:
             # La transacción ya se deshizo: ni cartas ni cubos. Se reintenta al volver a entrar.
-            log.exception("Falló la entrega de la colección inicial de %s", player_id)
+            log.exception(
+                "Falló la entrega de la colección inicial de %s",
+                player_id,
+                extra={"player_id": player_id, "outcome": GrantOutcome.FAILED.value},
+            )
             return GrantOutcome.FAILED
-        return GrantOutcome.GRANTED if granted else GrantOutcome.ALREADY_GRANTED
+        if granted:
+            log.info(
+                "Colección inicial entregada a %s",
+                player_id,
+                extra={"player_id": player_id, "outcome": GrantOutcome.GRANTED.value},
+            )
+            return GrantOutcome.GRANTED
+        return GrantOutcome.ALREADY_GRANTED

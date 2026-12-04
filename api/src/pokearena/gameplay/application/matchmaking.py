@@ -108,8 +108,21 @@ class StartSearch:
             match_id = self._try_match(own, candidate)
             if match_id is not None:
                 self._uow.commit()
+                log.info(
+                    "Búsqueda %s emparejada con %s en la partida %s",
+                    own.id,
+                    candidate.id,
+                    match_id,
+                    extra={"search_id": own.id, "match_id": match_id},
+                )
                 return SearchResult(own.id, SearchStatus.MATCHED, match_id)
         self._uow.commit()
+        log.info(
+            "Búsqueda %s en espera (Elo %d)",
+            own.id,
+            own.elo,
+            extra={"search_id": own.id, "player_id": player_id},
+        )
         return SearchResult(own.id, SearchStatus.WAITING)
 
     def _ensure_valid_deck(self, player_id: str, deck_id: str) -> None:
@@ -131,7 +144,11 @@ class StartSearch:
                 self._searches.mark_matched([own.id, candidate.id], match_id)
                 return match_id
         except Exception:
-            log.exception("No se pudo emparejar la búsqueda %s; queda en espera", own.id)
+            log.exception(
+                "No se pudo emparejar la búsqueda %s; queda en espera",
+                own.id,
+                extra={"search_id": own.id},
+            )
             return None
 
 
@@ -163,6 +180,7 @@ class GetSearchStatus(_OwnedSearch):
             if search.is_stale(now):
                 self._searches.set_status(search.id, SearchStatus.EXPIRED)
                 status = SearchStatus.EXPIRED
+                log.info("Búsqueda %s expirada por inactividad", search.id)
             else:
                 self._searches.touch(search.id)
         self._uow.commit()
@@ -186,6 +204,7 @@ class CancelSearch(_OwnedSearch):
                 SearchStatus.EXPIRED if search.is_stale(self._clock()) else SearchStatus.CANCELLED
             )
             self._searches.set_status(search.id, status)
+            log.info("Búsqueda %s cerrada: %s", search.id, status.value)
         self._uow.commit()
         return SearchResult(search.id, status)
 

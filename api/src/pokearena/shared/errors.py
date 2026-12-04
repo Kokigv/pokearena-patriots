@@ -71,3 +71,14 @@ class NotFound(AppError):
 class Conflict(AppError):
     def __init__(self, detail: str, type_: str = "conflict") -> None:
         super().__init__(detail=detail, type=type_, title="Conflicto", status=409)
+
+
+class ServiceUnavailable(AppError):
+    """Una dependencia (base de datos, Redis, proveedor) no responde: se puede reintentar."""
+
+    def __init__(
+        self,
+        detail: str = "El servicio no está disponible en este momento; intente de nuevo.",
+        type_: str = "service-unavailable",
+    ) -> None:
+        super().__init__(detail=detail, type=type_, title="Servicio no disponible", status=503)

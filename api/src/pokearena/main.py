@@ -14,17 +14,26 @@ from pokearena.identity.api.dependencies import ONBOARDING_FACTORY
 from pokearena.identity.api.router import auth_router, dev_router, me_router
 from pokearena.shared import http
 from pokearena.shared.config import Settings, get_settings
+from pokearena.shared.logging_config import configure_logging
+
+log = logging.getLogger("pokearena")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    configure_logging(
+        level=settings.log_level,
+        output=settings.log_output,
+        fmt=settings.log_format,
+        log_dir=settings.log_dir,
+        retention_days=settings.log_retention_days,
+    )
     app = FastAPI(
         title="PokéArena API",
-        version="0.3.0",
+        version="0.4.0",
         description=(
-            "Sprint 3: decks, búsqueda de rival en clasificatoria, bot e inicio de partida. "
-            "Contrato en api/openapi.yaml."
+            "Sprint 4: manejo de errores con logging, manejo de secretos y caché de Buscar "
+            "partida. Contrato en api/openapi.yaml."
         ),
     )
     # Raíz de composición: Identidad expone el puerto PlayerOnboarding y Colección lo
@@ -49,6 +58,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # RNF-SEG-10: el mecanismo de usuarios de prueba no existe en producción.
     if not settings.is_production:
         app.include_router(dev_router)
+
+    log.info(
+        "API lista (ambiente %s, logs en %s)",
+        settings.app_env,
+        settings.log_output,
+        extra={"app_env": settings.app_env},
+    )
 
     @app.get("/health", tags=["Operación"])
     def health() -> dict[str, str]:

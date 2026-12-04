@@ -18,6 +18,12 @@ x-api-env: &api-env
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
   # Segundos que se guardan en Redis las páginas del catálogo (US 124, ADR de caching).
   CATALOG_CACHE_SECONDS: ${CATALOG_CACHE_SECONDS:-30}
+  # Logging (Sprint 4): "console" (docker compose logs) o "file" (un archivo por réplica en
+  # ./logs, directorio dedicado solo a logs). LOG_FORMAT: text o json.
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_OUTPUT: ${LOG_OUTPUT:-console}
+  LOG_FORMAT: ${LOG_FORMAT:-}
+  LOG_DIR: /var/log/pokearena
 
 services:
   postgres:
@@ -56,7 +62,11 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
-    volumes: [images:/data/images]
+    volumes:
+      - images:/data/images
+      # Directorio dedicado a los logs, separado del código y de los datos, para que otra
+      # herramienta los procese (en Azure: un recurso compartido de Azure Files).
+      - ./logs:/var/log/pokearena
 
   web:
     build:

@@ -11,3 +11,5 @@ data/
 *.egg-info/
 dump.rdb
 *.tsbuildinfo
+logs/
+*.log

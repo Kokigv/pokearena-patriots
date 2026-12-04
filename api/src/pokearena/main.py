@@ -21,6 +21,9 @@ log = logging.getLogger("pokearena")
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    # Los secretos ya vienen del proveedor elegido (SECRETS_BACKEND); en producción no se
+    # arranca con valores de desarrollo.
+    settings.ensure_safe_for_production()
     configure_logging(
         level=settings.log_level,
         output=settings.log_output,
@@ -32,8 +35,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="PokéArena API",
         version="0.4.0",
         description=(
-            "Sprint 4: manejo de errores con logging, manejo de secretos y caché de Buscar "
-            "partida. Contrato en api/openapi.yaml."
+            "Sprint 4: manejo de errores con logging, secretos en Azure Key Vault y caché de "
+            "Buscar partida. Contrato en api/openapi.yaml."
         ),
     )
     # Raíz de composición: Identidad expone el puerto PlayerOnboarding y Colección lo
@@ -60,9 +63,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(dev_router)
 
     log.info(
-        "API lista (ambiente %s, logs en %s)",
+        "API lista (ambiente %s, logs en %s, secretos desde %s: %s)",
         settings.app_env,
         settings.log_output,
+        settings.secrets_backend,
+        settings.secret_sources,
         extra={"app_env": settings.app_env},
     )
 

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { api, ApiError, CARD_TYPES, label, type Location } from "../api";
+import { api, ApiError, toApiError, CARD_TYPES, label, type Location } from "../api";
 import { ErrorBanner, Field } from "./Field";
 import { useIdempotencyKey } from "./useIdempotencyKey";
 
@@ -84,7 +84,7 @@ export function LocationForm() {
       setFileKey((k) => k + 1);
       idem.renew();
     } catch (err) {
-      setError(err instanceof ApiError ? err : new ApiError(0, "network", String(err)));
+      setError(toApiError(err));
     } finally {
       setBusy(false);
     }

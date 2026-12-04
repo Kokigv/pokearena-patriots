@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, ApiError, label, type Deck, type MatchSearch } from "../api";
+import { api, ApiError, toApiError, label, type Deck, type MatchSearch } from "../api";
 import { ErrorBanner, Field } from "./Field";
 
 const POLL_MS = 3000;
@@ -17,9 +17,7 @@ export function Matchmaking() {
     api
       .decks()
       .then(setDecks)
-      .catch((err) =>
-        setError(err instanceof ApiError ? err : new ApiError(0, "network", String(err))),
-      );
+      .catch((err) => setError(toApiError(err)));
   }, []);
 
   // Mientras la búsqueda está en espera se consulta su estado cada 3 segundos (US 128).
@@ -36,8 +34,7 @@ export function Matchmaking() {
           );
         }
       } catch (err) {
-        if (running)
-          setError(err instanceof ApiError ? err : new ApiError(0, "network", String(err)));
+        if (running) setError(toApiError(err));
       } finally {
         if (running) timer = window.setTimeout(poll, POLL_MS);
       }
@@ -55,7 +52,7 @@ export function Matchmaking() {
     try {
       setSearch(await action());
     } catch (err) {
-      setError(err instanceof ApiError ? err : new ApiError(0, "network", String(err)));
+      setError(toApiError(err));
     } finally {
       setBusy(false);
     }

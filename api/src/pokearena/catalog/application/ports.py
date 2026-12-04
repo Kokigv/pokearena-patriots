@@ -79,5 +79,9 @@ class LocationRepository(Protocol):
     ) -> Location: ...
 
 
+class StorageUnavailable(Exception):
+    """El almacenamiento de imágenes (disco o S3/Blob) no respondió. Lo lanzan los adaptadores."""
+
+
 class DuplicateRequest(Exception):
     """La llave de idempotencia ya fue usada para crear un registro."""

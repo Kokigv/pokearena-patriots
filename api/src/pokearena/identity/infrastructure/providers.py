@@ -6,6 +6,7 @@
   fuera de producción y produce cuentas marcadas como de prueba.
 """
 
+import logging
 from typing import Any, Protocol
 
 import jwt
@@ -15,6 +16,8 @@ from pokearena.identity.domain.player import ExternalIdentity
 
 GOOGLE_ISSUERS = ("accounts.google.com", "https://accounts.google.com")
 GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
+
+log = logging.getLogger(__name__)
 
 
 class SigningKeySource(Protocol):
@@ -32,6 +35,7 @@ class GoogleIdentityProvider:
 
     def verify(self, credential: str) -> ExternalIdentity:
         if not self._client_id:
+            log.error("Se intentó entrar con Google pero falta GOOGLE_CLIENT_ID")
             raise ProviderUnavailable(
                 "Google",
                 "El inicio de sesión con Google no está configurado en este ambiente "
@@ -42,6 +46,7 @@ class GoogleIdentityProvider:
         try:
             key = self._keys.get_signing_key_from_jwt(credential)
         except jwt.PyJWKClientConnectionError as exc:
+            log.error("No se pudieron obtener las llaves públicas de Google", exc_info=exc)
             raise ProviderUnavailable("Google") from exc
         except (jwt.PyJWKClientError, jwt.DecodeError) as exc:
             raise InvalidProviderToken("no fue firmado por Google") from exc

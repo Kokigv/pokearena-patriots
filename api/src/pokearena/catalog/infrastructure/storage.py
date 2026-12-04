@@ -1,9 +1,16 @@
-"""Adaptadores de almacenamiento de imágenes: disco local o S3 (MinIO / compatible)."""
+"""Adaptadores de almacenamiento de imágenes: disco local o S3 (MinIO / compatible).
+
+Las fallas del disco o del servicio se traducen a ``StorageUnavailable`` (Sprint 4), así los
+casos de uso responden 503 con un mensaje claro en lugar de un 500 genérico.
+"""
 
 import mimetypes
 from pathlib import Path
 from typing import Any
 
+from botocore.exceptions import BotoCoreError, ClientError
+
+from pokearena.catalog.application.ports import StorageUnavailable
 from pokearena.shared.errors import NotFound
 
 
@@ -20,18 +27,27 @@ class LocalImageStorage:
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
         path = self._path(key)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        except OSError as exc:
+            raise StorageUnavailable(f"No se pudo escribir {key}") from exc
 
     def get(self, key: str) -> tuple[bytes, str]:
         path = self._path(key)
         if not path.is_file():
             raise NotFound("Imagen no encontrada.")
         content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        return path.read_bytes(), content_type
+        try:
+            return path.read_bytes(), content_type
+        except OSError as exc:
+            raise StorageUnavailable(f"No se pudo leer {key}") from exc
 
     def delete(self, key: str) -> None:
-        self._path(key).unlink(missing_ok=True)
+        try:
+            self._path(key).unlink(missing_ok=True)
+        except OSError as exc:
+            raise StorageUnavailable(f"No se pudo borrar {key}") from exc
 
 
 class S3ImageStorage:
@@ -40,14 +56,22 @@ class S3ImageStorage:
         self._bucket = bucket
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
-        self._s3.put_object(Bucket=self._bucket, Key=key, Body=data, ContentType=content_type)
+        try:
+            self._s3.put_object(Bucket=self._bucket, Key=key, Body=data, ContentType=content_type)
+        except (BotoCoreError, ClientError) as exc:
+            raise StorageUnavailable(f"No se pudo subir {key}") from exc
 
     def get(self, key: str) -> tuple[bytes, str]:
         try:
             obj = self._s3.get_object(Bucket=self._bucket, Key=key)
+            return obj["Body"].read(), obj.get("ContentType", "application/octet-stream")
         except self._s3.exceptions.NoSuchKey as exc:
             raise NotFound("Imagen no encontrada.") from exc
-        return obj["Body"].read(), obj.get("ContentType", "application/octet-stream")
+        except (BotoCoreError, ClientError) as exc:
+            raise StorageUnavailable(f"No se pudo descargar {key}") from exc
 
     def delete(self, key: str) -> None:
-        self._s3.delete_object(Bucket=self._bucket, Key=key)
+        try:
+            self._s3.delete_object(Bucket=self._bucket, Key=key)
+        except (BotoCoreError, ClientError) as exc:
+            raise StorageUnavailable(f"No se pudo borrar {key}") from exc

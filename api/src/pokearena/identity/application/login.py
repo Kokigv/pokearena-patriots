@@ -5,12 +5,15 @@ aunque lleguen dos solicitudes a la vez) → se completa la incorporación del j
 inicial, US 123) → se emite la credencial propia de PokéArena con expiración corta.
 """
 
+import logging
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
 from pokearena.identity.application.authentication import IssuedToken, RoleResolver, TokenCodec
 from pokearena.identity.domain.player import ExternalIdentity, Player
+
+log = logging.getLogger(__name__)
 
 
 class IdentityProvider(Protocol):
@@ -94,5 +97,25 @@ class LoginWithProvider:
         #    reintenta en el siguiente: la entrega es todo o nada.
         onboarding = self._onboarding.on_login(player.id)
         # 4. Credencial propia con el id de la cuenta como sujeto.
-        token = self._codec.issue(player.id, self._roles.roles_for(identity))
+        roles = self._roles.roles_for(identity)
+        token = self._codec.issue(player.id, roles)
+        # Solo identificadores: nunca el token, el correo ni el nombre (datos personales).
+        log.info(
+            "Ingreso con %s del jugador %s (%s, colección %s)",
+            self._provider.name,
+            player.id,
+            "cuenta nueva" if created else "cuenta existente",
+            onboarding.status.value,
+            extra={
+                "player_id": player.id,
+                "provider": self._provider.name,
+                "roles": sorted(r.value for r in roles),
+            },
+        )
+        if onboarding.status is not OnboardingStatus.COMPLETED:
+            log.warning(
+                "La colección inicial del jugador %s quedó pendiente: %s",
+                player.id,
+                onboarding.status.value,
+            )
         return LoginResult(token, player, created, onboarding)

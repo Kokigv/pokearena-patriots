@@ -1,6 +1,7 @@
 """Construcción de los casos de uso de Partidas con sus adaptadores.
 
 Partidas usa Identidad, Colección y Catálogo solo a través de sus API públicas (fachadas).
+Sprint 4: las ubicaciones de partida se leen a través del caché de Redis.
 """
 
 from functools import lru_cache
@@ -19,6 +20,7 @@ from pokearena.gameplay.application.matchmaking import (
     GetSearchStatus,
     StartSearch,
 )
+from pokearena.gameplay.infrastructure.cached_locations import CachedLocationReader
 from pokearena.gameplay.infrastructure.catalog_locations import CatalogLocationReader
 from pokearena.gameplay.infrastructure.randomness import SystemSeedSource
 from pokearena.gameplay.infrastructure.sql_decks import SqlDeckRepository
@@ -41,12 +43,20 @@ def get_idempotency_store() -> IdempotencyStore:
     )
 
 
+@lru_cache
+def _cache_redis() -> Redis:
+    # Tiempo de espera corto: si Redis no responde, se sigue sin caché en lugar de esperar.
+    return Redis.from_url(get_settings().redis_url, socket_timeout=0.5)
+
+
 def _start_match(session: Session) -> StartMatch:
-    return StartMatch(
-        SqlDeckRepository(session),
-        SqlMatchRepository(session),
+    locations = CachedLocationReader(
         CatalogLocationReader(build_catalog_facade(session)),
-        SystemSeedSource(),
+        _cache_redis(),
+        get_settings().match_locations_cache_seconds,
+    )
+    return StartMatch(
+        SqlDeckRepository(session), SqlMatchRepository(session), locations, SystemSeedSource()
     )
 
 

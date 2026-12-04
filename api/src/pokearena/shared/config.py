@@ -46,6 +46,8 @@ class Settings:
     google_client_id: str | None = None
     google_jwks_url: str | None = None
     catalog_cache_seconds: int = 30
+    # Caché de Buscar partida (Sprint 4): ubicaciones de partida en Redis.
+    match_locations_cache_seconds: int = 60
     # Logging (Sprint 4): consola o archivos en un directorio dedicado (shared/logging_config).
     log_level: str = "INFO"
     log_output: str = "console"  # "console" o "file"
@@ -86,6 +88,9 @@ class Settings:
             google_client_id=env.get("GOOGLE_CLIENT_ID") or None,
             google_jwks_url=env.get("GOOGLE_JWKS_URL") or None,
             catalog_cache_seconds=int(env.get("CATALOG_CACHE_SECONDS", cls.catalog_cache_seconds)),
+            match_locations_cache_seconds=int(
+                env.get("MATCH_LOCATIONS_CACHE_SECONDS", cls.match_locations_cache_seconds)
+            ),
             log_level=env.get("LOG_LEVEL", cls.log_level),
             log_output=env.get("LOG_OUTPUT", cls.log_output),
             log_format=env.get("LOG_FORMAT") or None,

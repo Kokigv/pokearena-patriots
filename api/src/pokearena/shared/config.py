@@ -29,6 +29,12 @@ class Settings:
     google_client_id: str | None = None
     google_jwks_url: str | None = None
     catalog_cache_seconds: int = 30
+    # Logging (Sprint 4): consola o archivos en un directorio dedicado (shared/logging_config).
+    log_level: str = "INFO"
+    log_output: str = "console"  # "console" o "file"
+    log_format: str | None = None  # "text" o "json"; en archivos, json por defecto
+    log_dir: str = "./logs"
+    log_retention_days: int = 14
 
     @property
     def is_production(self) -> bool:
@@ -54,6 +60,11 @@ class Settings:
             google_client_id=env.get("GOOGLE_CLIENT_ID") or None,
             google_jwks_url=env.get("GOOGLE_JWKS_URL") or None,
             catalog_cache_seconds=int(env.get("CATALOG_CACHE_SECONDS", cls.catalog_cache_seconds)),
+            log_level=env.get("LOG_LEVEL", cls.log_level),
+            log_output=env.get("LOG_OUTPUT", cls.log_output),
+            log_format=env.get("LOG_FORMAT") or None,
+            log_dir=env.get("LOG_DIR", cls.log_dir),
+            log_retention_days=int(env.get("LOG_RETENTION_DAYS", cls.log_retention_days)),
         )
 
 

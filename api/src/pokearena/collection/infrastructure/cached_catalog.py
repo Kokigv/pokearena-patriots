@@ -50,7 +50,7 @@ class CachedCatalogReader:
         try:
             return self._redis.get(key)
         except RedisError:
-            log.warning("Redis no disponible; se lee el catálogo sin caché")
+            log.warning("Redis no disponible; se lee el catálogo sin caché", exc_info=True)
             return None
 
     def _put(self, key: str, value: str) -> None:
@@ -59,7 +59,7 @@ class CachedCatalogReader:
         try:
             self._redis.set(key, value, ex=self._ttl)
         except RedisError:
-            log.warning("No se pudo guardar en el caché del catálogo")
+            log.warning("No se pudo guardar en el caché del catálogo", exc_info=True)
 
     def playable_common_codes(self) -> list[str]:
         key = f"{PREFIX}:commons"

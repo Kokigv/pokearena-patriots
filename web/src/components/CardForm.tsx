@@ -1,5 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, ApiError, CARD_TYPES, label, RARITIES, type Ability, type Card } from "../api";
+import {
+  api,
+  ApiError,
+  toApiError,
+  CARD_TYPES,
+  label,
+  RARITIES,
+  type Ability,
+  type Card,
+} from "../api";
 import { CardView } from "./CardView";
 import { ErrorBanner, Field } from "./Field";
 import { useIdempotencyKey } from "./useIdempotencyKey";
@@ -25,7 +34,10 @@ export function CardForm() {
   const idem = useIdempotencyKey();
 
   useEffect(() => {
-    api.abilities().then(setAbilities).catch(setError);
+    api
+      .abilities()
+      .then(setAbilities)
+      .catch((err) => setError(toApiError(err)));
   }, []);
 
   function update(field: keyof typeof EMPTY, value: string) {
@@ -58,7 +70,7 @@ export function CardForm() {
       pickImage(null);
       setFileKey((k) => k + 1);
     } catch (err) {
-      setError(err instanceof ApiError ? err : new ApiError(0, "network", String(err)));
+      setError(toApiError(err));
     } finally {
       setBusy(false);
     }

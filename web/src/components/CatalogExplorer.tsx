@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, ApiError, CARD_TYPES, label, type CatalogCard } from "../api";
+import { api, ApiError, toApiError, CARD_TYPES, label, type CatalogCard } from "../api";
 import { CatalogCardView } from "./CatalogCardView";
 import { ErrorBanner, Field } from "./Field";
 
@@ -33,7 +33,7 @@ export function CatalogExplorer() {
       setCursor(page.next_cursor);
       setApplied(f);
     } catch (err) {
-      setError(err instanceof ApiError ? err : new ApiError(0, "network", String(err)));
+      setError(toApiError(err));
     } finally {
       setBusy(false);
     }

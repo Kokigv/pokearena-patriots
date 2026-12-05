@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, ApiError, type CatalogCard, type Deck } from "../api";
+import { api, ApiError, toApiError, type CatalogCard, type Deck } from "../api";
 import { CatalogCardView } from "./CatalogCardView";
 import { ErrorBanner, Field } from "./Field";
 import { useIdempotencyKey } from "./useIdempotencyKey";
@@ -36,7 +36,7 @@ export function DeckBuilder() {
       setCards(owned);
       setDecks(mine);
     } catch (err) {
-      setError(err instanceof ApiError ? err : new ApiError(0, "network", String(err)));
+      setError(toApiError(err));
     }
   }, []);
 
@@ -73,7 +73,7 @@ export function DeckBuilder() {
       idem.renew();
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err : new ApiError(0, "network", String(err)));
+      setError(toApiError(err));
     } finally {
       setBusy(false);
     }

@@ -1,5 +1,15 @@
 import { useState, type FormEvent } from "react";
-import { api, ApiError, CARD_TYPES, EFFECTS, label, RARITIES, TRIGGERS, type Card } from "../api";
+import {
+  api,
+  ApiError,
+  toApiError,
+  CARD_TYPES,
+  EFFECTS,
+  label,
+  RARITIES,
+  TRIGGERS,
+  type Card,
+} from "../api";
 import { CardView } from "./CardView";
 import { ErrorBanner, Field } from "./Field";
 
@@ -43,7 +53,7 @@ export function CardSearch() {
       setCursor(page.next_cursor);
       setApplied(f);
     } catch (err) {
-      setError(err instanceof ApiError ? err : new ApiError(0, "network", String(err)));
+      setError(toApiError(err));
     } finally {
       setBusy(false);
     }

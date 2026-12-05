@@ -157,6 +157,7 @@ export class ApiError extends Error {
     public type: string,
     message: string,
     public errors: FieldError[] = [],
+    public correlationId: string | null = null,
   ) {
     super(message);
   }
@@ -174,18 +175,39 @@ export const session = {
   clear: () => sessionStorage.removeItem(TOKEN_KEY),
 };
 
+const NETWORK_MESSAGE =
+  "No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo.";
+
+/** Convierte cualquier falla en ApiError para que todas las pantallas la muestren igual. */
+export function toApiError(err: unknown): ApiError {
+  if (err instanceof ApiError) return err;
+  console.error("Error inesperado en la web", err);
+  return new ApiError(0, "network", NETWORK_MESSAGE);
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const token = session.get();
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const resp = await fetch(path, { ...init, headers });
+  let resp: Response;
+  try {
+    resp = await fetch(path, { ...init, headers });
+  } catch {
+    throw new ApiError(0, "network", NETWORK_MESSAGE);
+  }
   const body = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     const type =
       String(body.type ?? "")
         .split("/")
         .pop() ?? "";
-    throw new ApiError(resp.status, type, body.detail ?? resp.statusText, body.errors ?? []);
+    // Sprint 4: con el código de seguimiento, soporte encuentra el error en los logs de la API.
+    const correlationId = resp.headers.get("X-Correlation-Id");
+    let message: string = body.detail ?? resp.statusText;
+    if (resp.status >= 500 && correlationId && !message.includes(correlationId)) {
+      message = `${message} (código de seguimiento: ${correlationId})`;
+    }
+    throw new ApiError(resp.status, type, message, body.errors ?? [], correlationId);
   }
   return body as T;
 }

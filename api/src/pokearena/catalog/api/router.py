@@ -19,7 +19,7 @@ from pokearena.catalog.application.create_location import (
     CreateLocationCommand,
     RetryLocationThumbnail,
 )
-from pokearena.catalog.application.ports import ImageStorage
+from pokearena.catalog.application.images import ImageService
 from pokearena.catalog.application.search_cards import ListAbilities, SearchCards
 from pokearena.catalog.domain.card import CardDraft
 from pokearena.catalog.domain.images import MAX_BYTES
@@ -252,8 +252,8 @@ def retry_location_image(
 
 
 @images_router.get("/images/{key:path}", summary="Descargar una imagen")
-def get_image(key: str, storage: ImageStorage = Depends(wiring.get_image_storage)) -> Response:
-    data, content_type = storage.get(key)
+def get_image(key: str, images: ImageService = Depends(wiring.get_image_service)) -> Response:
+    data, content_type = images.read(key)
     return Response(
         data, media_type=content_type, headers={"Cache-Control": "public, max-age=86400"}
     )

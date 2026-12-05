@@ -1,5 +1,6 @@
 """Caso de uso: Crear carta (US 119)."""
 
+import logging
 from dataclasses import dataclass
 
 from pokearena.catalog.application.images import ImageService
@@ -13,6 +14,8 @@ from pokearena.catalog.domain.card import Card, CardDraft
 from pokearena.catalog.domain.enums import ImageStatus
 from pokearena.catalog.domain.images import CARD_IMAGE
 from pokearena.shared.errors import AppError, FieldError, NotFound, ValidationFailed
+
+log = logging.getLogger(__name__)
 
 
 class AbilityNotFound(AppError):
@@ -44,6 +47,7 @@ class CreateCard:
     def execute(self, command: CreateCardCommand) -> Card:
         existing = self._cards.find_by_idempotency_key(command.idempotency_key)
         if existing is not None:
+            log.info("Reintento de Crear carta: se devuelve %s", existing.code)
             return existing
 
         ability = self._abilities.get(command.draft.ability_code)
@@ -56,16 +60,25 @@ class CreateCard:
         info = self._images.validate(command.image, CARD_IMAGE)
         stored = self._images.store("cards", command.image, info, CARD_IMAGE)
         try:
-            return self._cards.add(command.draft, stored, command.idempotency_key)
+            card = self._cards.add(command.draft, stored, command.idempotency_key)
         except DuplicateRequest:
             # Otra solicitud con la misma llave ganó la carrera: se devuelve esa carta.
             self._images.discard(stored)
-            card = self._cards.find_by_idempotency_key(command.idempotency_key)
-            assert card is not None
-            return card
+            winner = self._cards.find_by_idempotency_key(command.idempotency_key)
+            assert winner is not None
+            log.info("Crear carta simultáneo con la misma llave: se devuelve %s", winner.code)
+            return winner
         except Exception:
+            # No quedan imágenes huérfanas; el error lo registra la capa HTTP.
             self._images.discard(stored)
             raise
+        log.info(
+            "Carta %s creada (imagen %s)",
+            card.code,
+            card.image_status.value,
+            extra={"card_code": card.code},
+        )
+        return card
 
 
 class RetryCardThumbnail:
@@ -83,4 +96,5 @@ class RetryCardThumbnail:
             return card
         thumb_key = self._images.regenerate(card.image_key, CARD_IMAGE)
         status = ImageStatus.READY if thumb_key else ImageStatus.FAILED
+        log.info("Reintento de miniatura de la carta %s: %s", code, status.value)
         return self._cards.update_thumbnail(code, thumb_key, status)

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PokéArena API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     Contrato de la API de PokéArena (RNF-API-01: se escribe y revisa antes del código).
     Sprint 1: identidad de prueba, Crear carta (US 119), Buscar carta (US 120) y Crear ubicación (US 122).
@@ -9,6 +9,8 @@ info:
     Explorar el catálogo y mi colección (US 124).
     Sprint 3: Crear deck (US 125), Buscar partida (US 127), Consultar y cancelar la búsqueda
     (US 128) e Iniciar partida (US 129).
+    Sprint 4: manejo de errores con logging, secretos en Azure Key Vault y caché de Buscar
+    partida (sin operaciones nuevas; cambian las respuestas de error documentadas abajo).
 
     **Errores.** Todas las respuestas de error usan `application/problem+json` (RFC 9457) con
     tipos propios del dominio: `unauthenticated` y `token-expired` (401), `forbidden` (403),
@@ -17,6 +19,15 @@ info:
     `match-setup-failed` (409), `validation-error`, `ability-not-found`, `not-enough-cubes` e
     `idempotency-key-reused` (422), `invalid-provider-token` (401) e
     `identity-provider-unavailable` (503).
+
+    **Fallas de infraestructura (Sprint 4).** Si PostgreSQL o Redis no responden, cualquier
+    operación responde `503 service-unavailable` con `Retry-After: 5`; si el almacenamiento de
+    imágenes no responde, `503 image-storage-unavailable` y no se crea nada. Un error no
+    previsto responde `500 internal-error` sin detalles internos.
+
+    **Seguimiento.** Toda respuesta trae `X-Correlation-Id` (se respeta el que envíe el cliente
+    si tiene hasta 64 caracteres `A-Z a-z 0-9 . _ -`). El mismo id aparece en cada línea de log
+    de esa solicitud; en los errores 5xx se incluye en `detail` para que el jugador lo reporte.
 
     **Idempotencia.** Las operaciones de creación exigen el encabezado `Idempotency-Key`
     (un UUID generado por el cliente). Reenviar la misma solicitud con la misma llave devuelve la
@@ -210,6 +221,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/InProgress" }
         "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
     get:
       tags: [Catálogo]
       summary: Buscar carta (US 120)
@@ -325,6 +337,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/InProgress" }
         "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
   /v1/locations/{location_id}:
     get:
@@ -371,6 +384,7 @@ paths:
           content:
             image/*: { schema: { type: string, format: binary } }
         "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
 
   /v1/me/decks:
     get:
@@ -460,6 +474,10 @@ paths:
       description: |
         Cada consulta mantiene viva la búsqueda; sin consultas durante 5 minutos expira. Después
         de 60 segundos en espera `bot_available` es `true`.
+
+        Caché (Sprint 4): cuando la búsqueda ya terminó (`MATCHED`, `CANCELLED` o `EXPIRED`) su
+        estado se responde desde Redis durante 5 minutos sin consultar la base de datos. Una
+        búsqueda en `WAITING` siempre se lee de la base de datos.
       parameters:
         - { name: search_id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -566,6 +584,15 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
     ProviderUnavailable:
       description: El proveedor de identidad no responde (`identity-provider-unavailable`)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ServiceUnavailable:
+      description: |
+        Una dependencia no responde (`service-unavailable` para PostgreSQL o Redis,
+        `image-storage-unavailable` para el almacenamiento de imágenes). Se puede reintentar.
+      headers:
+        Retry-After: { schema: { type: integer }, example: 5 }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }

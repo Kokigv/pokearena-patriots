@@ -149,3 +149,14 @@ forbidden_modules =
     pokearena.identity
     pokearena.collection
     pokearena.catalog
+
+[importlinter:contract:shared-is-independent]
+name = El código compartido (errores, logging, secretos, configuración) no depende de ningún módulo
+type = forbidden
+source_modules =
+    pokearena.shared
+forbidden_modules =
+    pokearena.catalog
+    pokearena.identity
+    pokearena.collection
+    pokearena.gameplay

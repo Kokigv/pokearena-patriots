@@ -4,9 +4,9 @@ import uuid
 
 from pydantic import BaseModel, Field
 
-from pokearena.gameplay.application.matchmaking import SearchResult
 from pokearena.gameplay.domain.deck import MAX_NAME_LENGTH, Deck
 from pokearena.gameplay.domain.match import PlayerView
+from pokearena.gameplay.domain.matchmaking import SearchResult
 
 
 class DeckIn(BaseModel):

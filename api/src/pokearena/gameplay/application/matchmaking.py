@@ -4,11 +4,16 @@ contra el bot después de 60 segundos.
 Las reglas de concurrencia viven en PostgreSQL: un candado por jugador serializa sus propias
 solicitudes, ``SKIP LOCKED`` impide que dos emparejamientos elijan al mismo rival y los índices
 únicos garantizan una sola búsqueda en espera y una sola partida activa por jugador.
+
+Caché (Sprint 4): la web consulta el estado de la búsqueda cada 3 segundos y cada consulta toma
+un candado en PostgreSQL. Cuando la búsqueda ya terminó (emparejada, cancelada o expirada) su
+estado no vuelve a cambiar, así que se guarda en ``SearchStatusCache`` y las consultas
+siguientes no tocan la base de datos. Una búsqueda en espera nunca se guarda: siempre se lee de
+PostgreSQL, que sigue siendo la fuente de verdad.
 """
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from pokearena.gameplay.application.matches import StartMatch
@@ -18,6 +23,7 @@ from pokearena.gameplay.application.ports import (
     MatchRepository,
     MatchSearchRepository,
     PlayerDirectory,
+    SearchStatusCache,
     UnitOfWork,
 )
 from pokearena.gameplay.domain.deck import validate_deck
@@ -35,6 +41,7 @@ from pokearena.gameplay.domain.matchmaking import (
     BOT_OFFER_AFTER,
     MIN_CUBES_TO_SEARCH,
     MatchSearch,
+    SearchResult,
     SearchStatus,
     elo_window,
 )
@@ -47,12 +54,14 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-@dataclass(frozen=True)
-class SearchResult:
-    search_id: str
-    status: SearchStatus
-    match_id: str | None = None
-    bot_available: bool = False
+class NoSearchStatusCache:
+    """Sin caché (valor por defecto y pruebas de los casos de uso)."""
+
+    def get(self, search_id: str, player_id: str) -> SearchResult | None:
+        return None
+
+    def put(self, player_id: str, result: SearchResult) -> None:
+        return None
 
 
 class StartSearch:
@@ -156,11 +165,16 @@ class _OwnedSearch:
     """Base de las operaciones sobre una búsqueda propia (bloqueada hasta el COMMIT)."""
 
     def __init__(
-        self, uow: UnitOfWork, searches: MatchSearchRepository, clock: Clock = _utc_now
+        self,
+        uow: UnitOfWork,
+        searches: MatchSearchRepository,
+        clock: Clock = _utc_now,
+        cache: SearchStatusCache | None = None,
     ) -> None:
         self._uow = uow
         self._searches = searches
         self._clock = clock
+        self._cache = cache or NoSearchStatusCache()
 
     def _owned(self, search_id: str, player_id: str) -> MatchSearch:
         search = self._searches.get_owned(search_id, player_id)
@@ -172,6 +186,9 @@ class _OwnedSearch:
 
 class GetSearchStatus(_OwnedSearch):
     def execute(self, search_id: str, player_id: str) -> SearchResult:
+        cached = self._cache.get(search_id, player_id)
+        if cached is not None:
+            return cached  # búsqueda terminada: sin candado ni consulta a PostgreSQL
         search = self._owned(search_id, player_id)
         now = self._clock()
         status = search.status
@@ -184,12 +201,14 @@ class GetSearchStatus(_OwnedSearch):
             else:
                 self._searches.touch(search.id)
         self._uow.commit()
-        return SearchResult(
+        result = SearchResult(
             search.id,
             status,
             search.match_id,
             bot_available=status is SearchStatus.WAITING and search.bot_available(now),
         )
+        self._cache.put(player_id, result)
+        return result
 
 
 class CancelSearch(_OwnedSearch):
@@ -206,7 +225,9 @@ class CancelSearch(_OwnedSearch):
             self._searches.set_status(search.id, status)
             log.info("Búsqueda %s cerrada: %s", search.id, status.value)
         self._uow.commit()
-        return SearchResult(search.id, status)
+        result = SearchResult(search.id, status)
+        self._cache.put(player_id, result)
+        return result
 
 
 class AcceptBot(_OwnedSearch):
@@ -217,8 +238,9 @@ class AcceptBot(_OwnedSearch):
         matches: MatchRepository,
         start_match: StartMatch,
         clock: Clock = _utc_now,
+        cache: SearchStatusCache | None = None,
     ) -> None:
-        super().__init__(uow, searches, clock)
+        super().__init__(uow, searches, clock, cache)
         self._matches = matches
         self._start_match = start_match
 
@@ -243,4 +265,6 @@ class AcceptBot(_OwnedSearch):
         match_id = self._start_match.execute(search)
         self._searches.mark_matched([search.id], match_id)
         self._uow.commit()
-        return SearchResult(search.id, SearchStatus.MATCHED, match_id)
+        result = SearchResult(search.id, SearchStatus.MATCHED, match_id)
+        self._cache.put(player_id, result)
+        return result

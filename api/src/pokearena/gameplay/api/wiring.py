@@ -1,7 +1,8 @@
 """Construcción de los casos de uso de Partidas con sus adaptadores.
 
 Partidas usa Identidad, Colección y Catálogo solo a través de sus API públicas (fachadas).
-Sprint 4: las ubicaciones de partida se leen a través del caché de Redis.
+Sprint 4: las ubicaciones de partida y el estado final de las búsquedas se leen a través del
+caché de Redis.
 """
 
 from functools import lru_cache
@@ -23,6 +24,7 @@ from pokearena.gameplay.application.matchmaking import (
 from pokearena.gameplay.infrastructure.cached_locations import CachedLocationReader
 from pokearena.gameplay.infrastructure.catalog_locations import CatalogLocationReader
 from pokearena.gameplay.infrastructure.randomness import SystemSeedSource
+from pokearena.gameplay.infrastructure.search_status_cache import RedisSearchStatusCache
 from pokearena.gameplay.infrastructure.sql_decks import SqlDeckRepository
 from pokearena.gameplay.infrastructure.sql_matchmaking import (
     SqlMatchRepository,
@@ -47,6 +49,10 @@ def get_idempotency_store() -> IdempotencyStore:
 def _cache_redis() -> Redis:
     # Tiempo de espera corto: si Redis no responde, se sigue sin caché en lugar de esperar.
     return Redis.from_url(get_settings().redis_url, socket_timeout=0.5)
+
+
+def _search_cache() -> RedisSearchStatusCache:
+    return RedisSearchStatusCache(_cache_redis(), get_settings().search_status_cache_seconds)
 
 
 def _start_match(session: Session) -> StartMatch:
@@ -91,11 +97,15 @@ def start_search_uc(session: Session = Depends(get_session)) -> StartSearch:
 
 
 def search_status_uc(session: Session = Depends(get_session)) -> GetSearchStatus:
-    return GetSearchStatus(SqlUnitOfWork(session), SqlMatchSearchRepository(session))
+    return GetSearchStatus(
+        SqlUnitOfWork(session), SqlMatchSearchRepository(session), cache=_search_cache()
+    )
 
 
 def cancel_search_uc(session: Session = Depends(get_session)) -> CancelSearch:
-    return CancelSearch(SqlUnitOfWork(session), SqlMatchSearchRepository(session))
+    return CancelSearch(
+        SqlUnitOfWork(session), SqlMatchSearchRepository(session), cache=_search_cache()
+    )
 
 
 def accept_bot_uc(session: Session = Depends(get_session)) -> AcceptBot:
@@ -104,6 +114,7 @@ def accept_bot_uc(session: Session = Depends(get_session)) -> AcceptBot:
         SqlMatchSearchRepository(session),
         SqlMatchRepository(session),
         _start_match(session),
+        cache=_search_cache(),
     )
 
 

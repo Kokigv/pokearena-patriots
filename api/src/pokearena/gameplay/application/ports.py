@@ -6,7 +6,7 @@ from typing import Protocol
 
 from pokearena.gameplay.domain.deck import Deck, DeckDraft
 from pokearena.gameplay.domain.match import GameMatch, MatchLocation, MatchState
-from pokearena.gameplay.domain.matchmaking import MatchSearch, SearchStatus
+from pokearena.gameplay.domain.matchmaking import MatchSearch, SearchResult, SearchStatus
 
 
 class DeckRepository(Protocol):
@@ -96,6 +96,18 @@ class LocationReader(Protocol):
     """Ubicaciones habilitadas para partidas (fachada pública del Catálogo)."""
 
     def match_locations(self) -> list[MatchLocation]: ...
+
+
+class SearchStatusCache(Protocol):
+    """Caché del estado final de las búsquedas (Sprint 4, caché de Buscar partida)."""
+
+    def get(self, search_id: str, player_id: str) -> SearchResult | None:
+        """El estado guardado, solo si la búsqueda es de ese jugador."""
+        ...
+
+    def put(self, player_id: str, result: SearchResult) -> None:
+        """Guarda el estado si ya es final. Nunca lanza errores: el caché es opcional."""
+        ...
 
 
 class SeedSource(Protocol):

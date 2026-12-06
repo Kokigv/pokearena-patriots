@@ -18,6 +18,7 @@ os.environ["ADMIN_SUBJECTS"] = "admin-1,admin-2"
 os.environ["STORAGE_BACKEND"] = "local"
 os.environ["CATALOG_CACHE_SECONDS"] = "0"  # las pruebas de caché lo activan explícitamente
 os.environ["MATCH_LOCATIONS_CACHE_SECONDS"] = "0"  # igual (tests/test_matchmaking_cache.py)
+os.environ["SEARCH_STATUS_CACHE_SECONDS"] = "0"
 os.environ["GOOGLE_CLIENT_ID"] = "pokearena-test.apps.googleusercontent.com"
 os.environ["STORAGE_LOCAL_PATH"] = tempfile.mkdtemp(prefix="pokearena-img-")
 

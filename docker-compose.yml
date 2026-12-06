@@ -22,6 +22,8 @@ x-api-env: &api-env
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
   # Segundos que se guardan en Redis las páginas del catálogo (US 124, ADR de caching).
   CATALOG_CACHE_SECONDS: ${CATALOG_CACHE_SECONDS:-30}
+  # Caché de Buscar partida (Sprint 4): segundos que se guardan las ubicaciones de partida.
+  MATCH_LOCATIONS_CACHE_SECONDS: ${MATCH_LOCATIONS_CACHE_SECONDS:-60}
   # Logging (Sprint 4): "console" (docker compose logs) o "file" (un archivo por réplica en
   # ./logs, directorio dedicado solo a logs). LOG_FORMAT: text o json.
   LOG_LEVEL: ${LOG_LEVEL:-INFO}

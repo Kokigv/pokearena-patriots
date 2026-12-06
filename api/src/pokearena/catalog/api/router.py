@@ -65,7 +65,7 @@ def _read_image(image: UploadFile | None) -> bytes:
     status_code=201,
     response_model=CardOut,
     summary="Crear carta",
-    responses={401: {}, 403: {}, 409: {}, 422: {}},
+    responses={401: {}, 403: {}, 409: {}, 422: {}, 503: {}},
 )
 def create_card(
     name: str | None = Form(None),
@@ -187,7 +187,7 @@ def _parse_effect_params(raw: str | None) -> Any:
     status_code=201,
     response_model=LocationOut,
     summary="Crear ubicación",
-    responses={401: {}, 403: {}, 409: {}, 422: {}},
+    responses={401: {}, 403: {}, 409: {}, 422: {}, 503: {}},
 )
 def create_location(
     name: str | None = Form(None),
@@ -251,7 +251,9 @@ def retry_location_image(
 # ---------------------------------------------------------------- Imágenes
 
 
-@images_router.get("/images/{key:path}", summary="Descargar una imagen")
+@images_router.get(
+    "/images/{key:path}", summary="Descargar una imagen", responses={404: {}, 503: {}}
+)
 def get_image(key: str, images: ImageService = Depends(wiring.get_image_service)) -> Response:
     data, content_type = images.read(key)
     return Response(

@@ -11,6 +11,10 @@ de éxito, error y alternos.
 **Sprint 3:** **Crear deck** (US 125), **Buscar partida** clasificatoria (US 127), **Consultar y
 cancelar la búsqueda** con bot después de 60 segundos (US 128) e **Iniciar partida** (US 129).
 
+**Sprint 4:** **manejo de errores con logging** en todas las funcionalidades (consola o archivos
+en un directorio dedicado), **manejo de secretos** con Azure Key Vault y **caché de Buscar
+partida** en Redis.
+
 ## Levantar todo con un comando
 
 Requisitos: Docker y Docker Compose.
@@ -93,7 +97,7 @@ cd web && npm install && npm run dev            # http://localhost:5173
 
 ## Pruebas y calidad
 
-Sin instalar Python, todo dentro de Docker (formato, lint, tipos, arquitectura y las 154 pruebas):
+Sin instalar Python, todo dentro de Docker (formato, lint, tipos, arquitectura y las 210 pruebas):
 
 ```bash
 docker compose run --rm tests
@@ -105,7 +109,7 @@ Con Python local:
 cd api
 docker compose exec postgres psql -U pokearena -c "create database pokearena_test"   # una vez
 export DATABASE_URL=postgresql+psycopg://pokearena:pokearena@localhost:5432/pokearena_test
-pytest -q                     # 154 pruebas, incluidas las de 10.000 cartas
+pytest -q                     # 210 pruebas, incluidas las de 10.000 cartas
 ruff format --check . && ruff check .
 mypy
 PYTHONPATH=src lint-imports   # pruebas de arquitectura (RNF-ARQ-04)
@@ -119,7 +123,7 @@ Monolito modular con arquitectura hexagonal (ADR-001 en la wiki, V4). Cada módu
 
 ```
 api/src/pokearena/
-├─ shared/            configuración, errores problem+json, idempotencia, base de datos
+├─ shared/            configuración, secretos, logging, errores problem+json, idempotencia, BD
 ├─ identity/          cuentas, inicio de sesión con Google, credenciales propias (JWT) y roles
 │  ├─ domain/ application/ infrastructure/ api/
 ├─ collection/        colección inicial, cubos y exploración del catálogo con lo que posee
@@ -169,3 +173,49 @@ las capas y que los módulos solo se usen por su API pública.
 | Estado y bot | Sin consultas durante 5 minutos la búsqueda expira. Después de 60 s se ofrece el bot (`bot_available`). Si la partida no se puede preparar, solo se deshace el emparejamiento (punto de guardado) y la búsqueda sigue en espera. |
 | Iniciar partida | 3 ubicaciones con imagen lista (al menos 2 que admiten cartas, tomadas de la fachada del catálogo), mazos barajados con una semilla del servidor que se guarda con la partida, manos de 3, energía 2 y turnos de 30 s. `GET /v1/matches/{id}` nunca muestra el orden del deck ni la mano del rival. |
 
+## Logs (Sprint 4)
+
+| Variable | Valores | Por defecto |
+|---|---|---|
+| `LOG_OUTPUT` | `console` (salida estándar) o `file` (archivos) | `console` |
+| `LOG_FORMAT` | `text` o `json` (una línea JSON por evento) | `text` en consola, `json` en archivos |
+| `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING`, `ERROR` | `INFO` |
+| `LOG_DIR` | directorio **solo para logs** | `/var/log/pokearena` en el contenedor |
+| `LOG_RETENTION_DAYS` | días de archivos rotados que se guardan | `14` |
+
+Para guardar los logs en archivos con Docker Compose:
+
+```bash
+LOG_OUTPUT=file docker compose up --build
+# Cada réplica escribe ./logs/api-<contenedor>.log (JSON, rotado cada día)
+```
+
+Cada línea trae `correlation_id` (el mismo que la respuesta en `X-Correlation-Id`), el módulo que
+la escribió y datos del evento (`card_code`, `player_id`, `search_id`, `match_id`, `status`,
+`duration_ms`...). Nunca se registran tokens, correos, nombres ni secretos. En la web, los errores
+5xx muestran ese código de seguimiento para que el jugador lo reporte.
+
+## Secretos (Sprint 4)
+
+`SECRETS_BACKEND` elige de dónde salen los secretos `database-url`, `redis-url`, `jwt-secret`,
+`s3-access-key` y `s3-secret-key`:
+
+| Valor | Uso | De dónde salen |
+|---|---|---|
+| `env` | desarrollo, CI | variables de entorno (`DATABASE_URL`, `JWT_SECRET`...), en local desde `.env` |
+| `file` | contenedores con secretos montados | un archivo por secreto en `SECRETS_DIR` (`/run/secrets`) |
+| `azure-keyvault` | Azure (pruebas y producción) | **Azure Key Vault** (`KEY_VAULT_URL`), con la identidad administrada del Container App |
+
+`deploy/azure/key-vault.sh` crea la bóveda, guarda los secretos, activa la identidad administrada
+del Container App, le da el rol *Key Vault Secrets User* (solo lectura) y quita los secretos de
+sus variables de entorno. Con `APP_ENV=production` la API no arranca si `jwt-secret` es el de
+desarrollo o mide menos de 32 bytes, o si falta `database-url`.
+
+## Decisiones relevantes del Sprint 4
+
+| Tema | Decisión |
+|---|---|
+| Estrategia de errores | Los módulos lanzan errores de dominio (`AppError`) y solo la capa HTTP (`shared/http.py`) los convierte en `problem+json`. Cada error se registra con un nivel según su causa: 4xx en `INFO`, 401/403 en `WARNING` (seguridad), 5xx en `ERROR` con la traza. PostgreSQL o Redis caídos responden `503 service-unavailable` con `Retry-After` en lugar de un `500`; el almacenamiento de imágenes caído responde `503 image-storage-unavailable` y no deja nada creado a medias. |
+| Logging | `shared/logging_config.py` configura un solo manejador para toda la API (y para uvicorn) a partir de la configuración: consola o archivos JSON en un directorio dedicado, uno por réplica, con rotación diaria. Un `ContextVar` lleva el `correlation_id` de la solicitud a cada línea, aunque la escriba un caso de uso. |
+| Secretos | Patrón estrategia (`SecretProvider`) con proveedores `env`, `file` y `azure-keyvault`, encadenados con las variables de entorno como respaldo. Key Vault se accede con `DefaultAzureCredential` (identidad administrada): no hay ninguna contraseña para llegar a la bóveda. Los campos secretos de `Settings` no salen en `repr()` y el log solo dice de qué proveedor salió cada secreto. |
+| Caché de Buscar partida | Dos decoradores *cache-aside* en Redis, como el caché del catálogo del Sprint 2: (1) las ubicaciones de partida (`MATCH_LOCATIONS_CACHE_SECONDS`, 60 s), que se leían en cada búsqueda y en cada emparejamiento; (2) el estado **final** de cada búsqueda (`SEARCH_STATUS_CACHE_SECONDS`, 300 s), porque la web consulta cada 3 s y un estado `MATCHED`, `CANCELLED` o `EXPIRED` ya no cambia. Una búsqueda en espera, la cola y las partidas siempre se leen de PostgreSQL, que sigue siendo la fuente de verdad. Si Redis falla, todo funciona sin caché. |
